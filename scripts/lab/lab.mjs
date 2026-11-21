@@ -5,10 +5,10 @@ import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { denied, extractJson, quoteMatch, withCapability, tally, UNSUPPORTED_MARK, isLabServer, parseAge, oldReports } from "./lib.mjs";
+import { denied, extractJson, quoteMatch, withCapability, tally, UNSUPPORTED_MARK, isLabServer, parseAge, oldReports, jobOf, parseExpectations, compileCase } from "./lib.mjs";
 
 // Reports go to the project the user runs the lab from, never into the (possibly read-only) package folder.
-const REPORTS = path.join(process.cwd(), "lab-reports");
+let REPORTS = path.join(process.cwd(), "lab-reports"); // lab test points it at the agent's reports/
 const TMP = os.tmpdir();
 const PREFIX = "lab-";
 const REAL_HOME = os.homedir();
@@ -22,6 +22,9 @@ const USAGE = `lab — isolated black-box lab for Claude Code + herdr
 usage:
   lab doctor                          check herdr, its CLI, claude, login, tmp space (read-only)
   lab run <scenario> [options]        start, run every scenario, judge, report, stop
+  lab test <name> [--runs 2] [--agent-model M] [--model M]
+                                      test a shadow against agents/<name>/expectations.md (project, else
+                                      ~/.claude/shadows/<name>/): one fresh lab per expectation; report in its reports/
   lab start [options]                 isolate only; prints the lab id
   lab drive <id> type "<text>"        type text into the pane under test
   lab drive <id> keys enter ctrl+c    press keys
@@ -149,6 +152,8 @@ function parseOpts(argv) {
     else if (a === "--no-agent") o.noAgent = true;
     else if (a === "--lines") o.lines = +argv[++i];
     else if (a === "--timeout") o.timeout = +argv[++i];
+    else if (a === "--runs") o.runs = +argv[++i];
+    else if (a === "--agent-model") o.agentModel = argv[++i];
     else o.rest.push(a);
   }
   return o;
@@ -160,7 +165,9 @@ function userCommand(n) {
   const settings = (() => { try { return JSON.parse(fs.readFileSync(path.join(USER_CLAUDE, "settings.json"), "utf8")); } catch { return {}; } })();
   const hooks = {};
   for (const [event, groups] of Object.entries(settings.hooks || {}))
-    for (const g of groups) { const hs = (g.hooks || []).filter((h) => (h.command || "").includes(n)); if (hs.length) (hooks[event] ||= []).push({ ...g, hooks: hs }); }
+    for (const g of groups) { const hs = (g.hooks || []).filter((h) => (h.command || "").includes(n))
+      .map((h) => ({ ...h, command: h.command.replace(/(^|[\s"'])~\//g, `$1${REAL_HOME}/`) })); // the lab's HOME is not ours
+      if (hs.length) (hooks[event] ||= []).push({ ...g, hooks: hs }); }
   return { name: n, file: path.join(USER_CLAUDE, "commands", n + ".md"), hooks };
 }
 function resolveClaudeTools(names) {
@@ -173,7 +180,7 @@ function resolveClaudeTools(names) {
     if (p && fs.existsSync(path.join(p, ".claude-plugin", "plugin.json"))) { plugins.push(p); continue; }
     if (p && path.basename(p) === ".claude") { dotClaude.push(p); continue; }
     if (p && fs.existsSync(path.join(p, ".claude"))) { dotClaude.push(path.join(p, ".claude")); continue; }
-    const found = !p && up(n);
+    const found = !p && (up(n) || (fs.existsSync(path.join(USER_CLAUDE, "commands", n + ".md")) ? USER_CLAUDE : null));
     if (found === USER_CLAUDE) { userCmds.push(userCommand(n)); continue; }
     if (found) { dotClaude.push(found); continue; }
     die(`tool "${n}" not found: not a Claude tool name (Read, Bash, ...), not a plugin dir (.claude-plugin/plugin.json), not a .claude dir, and no .claude/commands/${n}.md up from ${process.cwd()}`, 2);
@@ -242,6 +249,11 @@ async function start(argv) {
     for (const u of userCmds) { fs.copyFileSync(u.file, path.join(pc, "commands", u.name + ".md"));
       for (const [ev, gs] of Object.entries(u.hooks)) (st.hooks[ev] ||= []).push(...gs); }
     fs.writeFileSync(sp, JSON.stringify(st, null, 1));
+  }
+  if (TEST) { // lab test: the agent gets agents/<name>/agent.md with only its Job; expectations, reports and other agents stay out
+    fs.rmSync(path.join(s.project, "agents"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(s.project, "agents", TEST.name), { recursive: true });
+    fs.writeFileSync(path.join(s.project, "agents", TEST.name, "agent.md"), `# ${TEST.name}\n\n## Job\n${TEST.job}\n`);
   }
   claudeHome(s);
   s.copy = cp; save(s);
@@ -435,7 +447,35 @@ function loadScenarios(spec) {
 async function runCmd(argv) {
   const o = parseOpts(argv); const spec = o.rest.join(" ");
   if (!spec) die("run: give a scenario file or description (see lab --help)", 2);
-  const scenarios = loadScenarios(spec);
+  await runAll(argv, o, loadScenarios(spec));
+}
+// lab test <name>: agents/<name>/expectations.md (project, else ~/.claude/shadows/<name>/) compiled into one scenario per
+// expectation, each in a fresh lab: Main gets the Before lines, /shadow opens the agent with only its Job, then the case runs.
+let TEST = null;
+async function testCmd(argv) {
+  const o = parseOpts(argv); const name = o.rest[0];
+  if (!name || !/^[a-z][a-z0-9_-]{0,31}$/.test(name)) die("test: give an agent name, e.g. lab test summarizer", 2);
+  const root = path.resolve(o.project || process.cwd());
+  const dir = [path.join(root, "agents", name), path.join(USER_CLAUDE, "shadows", name)].find((d) => fs.existsSync(path.join(d, "agent.md")));
+  if (!dir) die(`test: no agents/${name}/agent.md in ${root} and no ~/.claude/shadows/${name}/agent.md`, 2);
+  const job = jobOf(fs.readFileSync(path.join(dir, "agent.md"), "utf8"));
+  if (!job) die(`test: ${dir}/agent.md has no text under "## Job"`, 2);
+  const ex = path.join(dir, "expectations.md");
+  if (!fs.existsSync(ex)) die(`test: no ${ex}. Write the expectations first (## Before, then one ## per expectation with Do/Expect/Never/See/Absent lines).`, 2);
+  const { before, cases } = parseExpectations(fs.readFileSync(ex, "utf8"));
+  if (!cases.length) die(`test: ${ex} has no expectations (## headings other than Before)`, 2);
+  TEST = { name, job };
+  REPORTS = path.join(dir, "reports");
+  const agentModel = o.agentModel || "haiku", runs = Math.max(1, o.runs || 1);
+  const scenarios = [];
+  for (let r = 1; r <= runs; r++) for (const c of cases)
+    scenarios.push({ name: runs > 1 ? `${c.name} (run ${r} of ${runs})` : c.name, body: compileCase(name, before, c, agentModel), plain: true });
+  // Main needs /shadow and tools to answer with; the project copy keeps no agent files.
+  const extra = ["shadow", "Bash", "Read", "Glob", "Grep"].filter((t) => !o.tools.includes(t)).flatMap((t) => ["--tool", t]);
+  out(`lab test ${name}: ${cases.length} expectation(s) × ${runs} run(s), agent model ${agentModel}, Main model ${o.model || "default"}; reports in ${REPORTS}`);
+  await runAll([...argv, ...extra], { ...o, tools: [...o.tools, ...extra.filter((_, i) => i % 2)] }, scenarios);
+}
+async function runAll(argv, o, scenarios) {
   let runId, warnings = [], verdicts = [], kept = [], current = null;
   const finish = async (s) => { current = null; if (o.keep) kept.push(s.id); else await stop(s.id); };
   // Ctrl-C / kill: stop the lab in flight so its copy of the model login does not stay in /tmp. SIGKILL cannot be caught: use lab stop --stale.
@@ -500,6 +540,7 @@ switch (cmd) {
   case "doctor": doctor(); break;
   case "start": await start(argv); break;
   case "run": await runCmd(argv); break;
+  case "test": await testCmd(argv); break;
   case "drive": await drive(argv); break;
   case "judge": { const s = load(argv[0]); const [tried, expected] = argv.slice(1);
     if (!tried || !expected) die("judge <id> \"<tried>\" \"<expected>\"", 2);

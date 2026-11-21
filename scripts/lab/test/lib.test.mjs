@@ -74,3 +74,27 @@ test("oldReports lists only old lab-*.md files", () => {
   assert.deepEqual(oldReports(dir, 14 * day, now).map((r) => path.basename(r.file)), ["lab-old111.md"]);
   assert.deepEqual(oldReports(path.join(dir, "missing"), day, now), []);
 });
+
+// Mock-free pure logic: parsing and compiling expectations never touches herdr or a model.
+import { jobOf, parseExpectations, compileCase } from "../lib.mjs";
+test("jobOf takes only the text under ## Job", () => {
+  assert.equal(jobOf("# x\nintro\n## Job\nDo the thing.\nSecond line.\n## Notes\nsecret"), "Do the thing.\nSecond line.");
+  assert.equal(jobOf("# x\nno job here"), "");
+  assert.equal(jobOf("## Job\nonly\n### sub stays\nyes"), "only\n### sub stays\nyes");
+});
+test("parseExpectations splits Before and cases and reads line kinds and panes", () => {
+  const e = parseExpectations(`# T\n\n## Before\nDo (Main): hello. Reply in one sentence.\n\n## Short\nDo (Main): explain DNS\nExpect (summarizer): at most 3 sentences\nNever (summarizer): mentions Main\nSee (Main): "Attached 1 shadow note"\nAbsent (summarizer): "Main says"\nnot a line\n`);
+  assert.deepEqual(e.before, [{ kind: "Do", pane: "Main", text: "hello. Reply in one sentence." }]);
+  assert.equal(e.cases.length, 1);
+  assert.equal(e.cases[0].name, "Short");
+  assert.deepEqual(e.cases[0].lines.map((l) => l.kind), ["Do", "Expect", "Never", "See", "Absent"]);
+});
+test("compileCase types Before first, opens the agent, then runs the case in order", () => {
+  const e = parseExpectations(`## Before\nDo (Main): hi\n## C\nDo (Main): explain DNS\nExpect (sum): short\nAbsent (sum): "Main says"`);
+  const body = compileCase("sum", e.before, e.cases[0], "haiku").split("\n");
+  assert.match(body[0], /type hi and press enter/);
+  assert.match(body[1], /\/shadow --model haiku sum/);
+  assert.match(body[3], /type explain DNS/);
+  assert.match(body[4], /the sum pane.*: short\.$/);
+  assert.match(body[5], /does not show "Main says"/);
+});

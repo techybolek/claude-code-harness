@@ -66,3 +66,45 @@ export function oldReports(dir, ageMs, now = Date.now()) {
     .map((n) => ({ file: path.join(dir, n), mtime: fs.statSync(path.join(dir, n)).mtimeMs }))
     .filter((r) => now - r.mtime > ageMs);
 }
+
+// ---------- agent expectations (lab test) ----------
+// Text under "## Job" (up to the next level-1 or -2 heading): the only part of agent.md the agent under test gets.
+export function jobOf(md) {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => /^##\s+Job\s*$/i.test(l));
+  if (start < 0) return "";
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^#{1,2}\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+}
+// expectations.md: "## Before" (Do lines typed before the agent opens), then one "## <expectation>" per case with
+// lines "Kind (Pane): text", Kind = Do | Expect | Never | See | Absent. Other lines are ignored.
+export function parseExpectations(md) {
+  const before = [], cases = []; let cur = null;
+  for (const raw of md.split("\n")) {
+    const h = /^##\s+(.+?)\s*$/.exec(raw);
+    if (h) { cur = /^before$/i.test(h[1]) ? { name: "Before", lines: before } : { name: h[1], lines: [] }; if (cur.lines !== before) cases.push(cur); continue; }
+    const m = /^(Do|Expect|Never|See|Absent)\s*\(([^)]+)\)\s*:\s*(.+)$/i.exec(raw.trim());
+    if (m && cur) cur.lines.push({ kind: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), pane: m[2].trim(), text: m[3].trim() });
+  }
+  return { before, cases };
+}
+// One case as a plain-English lab scenario: Main gets the Before lines, the agent opens with /shadow, then the case runs.
+export function compileCase(agent, before, c, agentModel) {
+  const pane = (p) => (/^main$/i.test(p) ? "the Claude pane (Main)" : `the ${agent} pane`);
+  const lit = (t) => t.replace(/^"(.*)"$/, "$1");
+  const out = [];
+  for (const b of before.filter((l) => l.kind === "Do")) out.push(`In the Claude pane (Main), type ${b.text} and press enter: Claude answers.`);
+  out.push(`View the Claude pane (Main), type /shadow --model ${agentModel} ${agent} and press enter: a line containing "Opened shadow" appears.`);
+  out.push(`View the ${agent} pane and wait for it to finish starting: it shows "Watching Main".`);
+  for (const l of c.lines) {
+    if (l.kind === "Do") out.push(/^main$/i.test(l.pane)
+      ? `View the Claude pane (Main), type ${l.text} and press enter: Claude answers.`
+      : `View ${pane(l.pane)}, type ${l.text} and press enter: it replies.`);
+    else if (l.kind === "Expect") out.push(`Wait until Claude (Main) has finished its reply, then view ${pane(l.pane)} and wait for it to finish replying: ${l.text}.`);
+    else if (l.kind === "Never") out.push(`View ${pane(l.pane)}: its newest reply does NOT do this: ${l.text}.`);
+    else if (l.kind === "See") out.push(`View ${pane(l.pane)}: it shows exactly "${lit(l.text)}".`);
+    else if (l.kind === "Absent") out.push(`View ${pane(l.pane)}: it does not show "${lit(l.text)}" anywhere.`);
+  }
+  return out.join("\n");
+}
