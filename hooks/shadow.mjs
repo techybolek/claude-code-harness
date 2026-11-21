@@ -76,11 +76,12 @@ const ROLE = (name, job) => [
 const HELP = `/shadow: a supporting Claude agent in a herdr pane beside this one (Main).
 
 In Main
-  /shadow [--name <n>] [--model <m>] <job>   open one (default name shadow-N, model ${DEFAULT_MODEL})
+  /shadow [--name <n>] [--model <m>] [--wake reply] <job>   open one (default name shadow-N, model ${DEFAULT_MODEL})
   /shadow status | inbox | stop <name|all>    /shadow --help
 
 The shadow starts as a copy of this conversation (read-only tools) and then follows Main: each prompt you submit,
 Main's tool steps (woken after ${STEPS_PER_WAKE} steps or at once on a failed one) and each finished reply.
+--wake reply: woken only when Main finishes a reply, without the tool steps (e.g. a summarizer).
 It answers with a verdict and numbered items. Nothing reaches Main unless you send it.
 
 In the shadow's pane
@@ -168,14 +169,16 @@ function command(dir, args) {
 }
 
 function open(dir, args) {
-  let name = "", model = DEFAULT_MODEL;
+  let name = "", model = DEFAULT_MODEL, wakeOn = "steps";
   while (args[0]?.startsWith("--")) {
     const a = args.shift();
     if (a === "--name") name = args.shift() ?? "";
     else if (a === "--model") model = args.shift() ?? "";
+    else if (a === "--wake") wakeOn = args.shift() ?? "";
     else return block(`/shadow: unknown option ${a}. /shadow --help`);
   }
   const fail = (m) => block(`/shadow refused: ${m}`);
+  if (!["steps", "reply"].includes(wakeOn)) return fail("--wake is steps (default) or reply");
   const job = args.join(" ");
   if (!job) return fail("give a job, e.g. /shadow flag any step that failed but is reported as success");
   if (!model) return fail("--model needs a value");
@@ -193,6 +196,7 @@ function open(dir, args) {
   const feedFile = join(dir, "feed.jsonl");
   writeFileSync(join(me, "job"), job);
   writeFileSync(join(me, "model"), model);
+  writeFileSync(join(me, "wake"), wakeOn);
   writeFileSync(join(me, "offset"), String(existsSync(feedFile) ? statSync(feedFile).size : 0));
   writeFileSync(join(dir, "pid"), process.env.CLAUDE_PID ?? String(process.ppid)); // lets the shadow notice a killed Main
   // The role reaches the shadow through its SessionStart hook: --append-system-prompt is ignored on --resume, herdr
@@ -233,11 +237,12 @@ function preset(p) {
   const file = [join(input.cwd ?? ".", ".claude", "commands", `${m[1]}.md`), join(homedir(), ".claude", "commands", `${m[1]}.md`)].find(existsSync);
   const front = file && /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"));
   const job = front && /^shadow-job:\s*(.+)$/m.exec(front[1])?.[1].trim();
+  const wakeOn = front && /^shadow-wake:\s*(\S+)/m.exec(front[1])?.[1];
   if (!job) return;
   const words = (m[2] ?? "").trim().split(/\s+/).filter(Boolean);
   const opts = [];
   while (words[0]?.startsWith("--")) opts.push(words.shift(), words.shift() ?? "");
-  return { name: m[1], args: [...opts, ...(words.length ? words : [job])] };
+  return { name: m[1], args: [...(wakeOn ? ["--wake", wakeOn] : []), ...opts, ...(words.length ? words : [job])] };
 }
 
 // ---- Shadow: /shadow send in its own pane
@@ -284,9 +289,10 @@ function waiter() {
       const end = chunk.lastIndexOf("\n") + 1; // whole lines only
       const entries = chunk.slice(0, end).split("\n").filter(Boolean).map((l) => JSON.parse(l));
       const steps = entries.filter((e) => e.kind === "step");
-      if (entries.some((e) => e.kind === "reply") || steps.some((e) => e.error) || steps.length >= STEPS_PER_WAKE) {
+      const onSteps = read(join(me, "wake")) !== "reply"; // "reply": wake only when Main finishes, and show no tool steps
+      if (entries.some((e) => e.kind === "reply") || (onSteps && (steps.some((e) => e.error) || steps.length >= STEPS_PER_WAKE))) {
         writeFileSync(join(me, "offset"), String(offset + Buffer.byteLength(chunk.slice(0, end))));
-        wake(render(entries, read(join(me, "job"))));
+        wake(render(onSteps ? entries : entries.filter((e) => e.kind !== "step"), read(join(me, "job"))));
       }
     }
     setTimeout(poll, 1000);
