@@ -22,7 +22,7 @@ const USAGE = `lab — isolated black-box lab for Claude Code + herdr
 usage:
   lab doctor                          check herdr, its CLI, claude, login, tmp space (read-only)
   lab run <scenario> [options]        start, run every scenario, judge, report, stop
-  lab test <name> [--runs 2] [--agent-model M] [--model M]
+  lab test <name> [--runs 2] [--agent-model M] [--model M] [--tester-model M]
                                       test a shadow against agents/<name>/expectations.md (project, else
                                       ~/.claude/shadows/<name>/): one fresh lab per expectation; report in its reports/
   lab start [options]                 isolate only; prints the lab id
@@ -55,6 +55,7 @@ options (run, start):
                    up from the cwd that has commands/NAME.md
   --project DIR    project to copy (default: cwd). git ls-files when a repo, minus secrets/agent/expectation files.
   --model M        model of the claude under test (e.g. haiku); driver and judge use Claude's default
+  --tester-model M model of the lab's driver and judge (default: Claude's default)
   --keep           (run) do not stop afterwards
   --no-agent       (start/run) do not launch claude; the pane under test is a plain shell
 
@@ -154,6 +155,7 @@ function parseOpts(argv) {
     else if (a === "--timeout") o.timeout = +argv[++i];
     else if (a === "--runs") o.runs = +argv[++i];
     else if (a === "--agent-model") o.agentModel = argv[++i];
+    else if (a === "--tester-model") o.testerModel = argv[++i];
     else o.rest.push(a);
   }
   return o;
@@ -232,7 +234,7 @@ async function start(argv) {
   const s = { id, dir, home: path.join(dir, "home"), project: path.join(dir, "project"),
     sock: path.join(dir, "h.sock"), csock: path.join(dir, "c.sock"), config: path.join(dir, "herdr.toml"),
     judgeDir: path.join(dir, "judge-empty"), judgeHome: path.join(dir, "judge-home"),
-    tools: o.tools, model: o.model, started: new Date().toISOString(), panes: [], target: null, agentPane: null, log: [] };
+    tools: o.tools, model: o.model, testerModel: o.testerModel, started: new Date().toISOString(), panes: [], target: null, agentPane: null, log: [] };
   for (const d of [s.home, s.judgeDir, s.judgeHome]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   fs.writeFileSync(s.config, "onboarding = false\n");
@@ -335,10 +337,10 @@ async function drive(argv) {
 }
 
 // ---------- helper agents (driver, judge): claude -p with no tools, skills, MCP or settings, in an empty dir ----------
-// Own HOME holding only the login; Claude's default model (--model is the model of the claude under test).
+// Own HOME holding only the login; Claude's default model unless --tester-model (--model is the model of the claude under test).
 function helper(s, system, prompt) {
   const args = ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-    "--system-prompt", system, prompt];
+    ...(s.testerModel ? ["--model", s.testerModel] : []), "--system-prompt", system, prompt];
   const r = run("claude", args, { cwd: s.judgeDir, env: baseEnv(s.judgeHome), timeout: 180000, maxBuffer: 1 << 24 });
   if (r.status !== 0) throw new Error(`claude helper failed: ${(r.stderr || r.stdout).slice(0, 400)}`);
   return r.stdout.trim();
@@ -347,7 +349,7 @@ function helper(s, system, prompt) {
 const DRIVER = `You drive a terminal lab like a person at the keyboard, one move at a time. You know nothing about the software under test except what the screen shows.
 Each turn you get: the scenario, what you did so far, the current screen of the pane you are looking at, and the lab's own list of panes.
 Reply ONLY JSON: {"why":"one sentence: what you see and why you choose this move","plan":null|{"try":string,"expect":string,"blocked":boolean},"actions":[...],"judge":boolean,"done":boolean}.
-Actions (objects): {"type":"<the exact characters to type, e.g. ls -la>"} (types them, does NOT press enter) {"keys":["enter","esc","up","down","tab","ctrl+c"]} {"wait":"literal text","timeout":ms} {"sleep":ms} {"view":"pane id from the pane list"} {"split":"right"|"down"} {"close":true} (these two open/close a raw lab pane: only when the scenario itself talks about panes, never as a stand-in for a command under test) {"screenshot":true}.
+Actions (objects): {"type":"<the exact characters to type, e.g. ls -la>"} (types them, does NOT press enter) {"keys":["enter","esc","up","down","tab","ctrl+c"]} {"wait":"literal text","timeout":ms} {"sleep":ms} {"view":"pane id from the pane list"} {"split":"right"|"down"} {"close":true} (these two open/close a raw lab pane: only when the scenario itself talks about panes, never as a stand-in for a command under test) {"screenshot":true} {"see":"exact text","timeout":ms} {"absent":"exact text"} (direct checks the lab does itself on the pane you are viewing, with no plan and no judge: use them ONLY for scenario sentences that start with "CHECK SEE" or "CHECK ABSENT", after viewing the named pane and after anything slow there has finished; never declare a plan for such a sentence: the lab records its verdict).
 You are told which tools the user loaded into the agent under test. If the scenario names a command or tool that is not among them and the screen does not offer it, set a check saying it is not available, with "blocked":true, and stop; do not test something else in its place. Use "blocked":true on any check that says the scenario could not be carried out.
 Rules: type only what the scenario says to type, nothing else. Do a few actions, then look again; decide from the screen, never from assumptions (in a list, read which line is highlighted and which line you want before pressing keys). After something slow, such as a model reply, wait or sleep and look again.
 Every thing you test is a plan, a judgement, in that order. Declare "plan" in the same reply as the first actions of it, BEFORE you see their result: "try" = that sentence of the scenario in its own words (or what you are about to do), "expect" = what the scenario's words (or what a sensible tool) should show. The lab freezes it: you cannot change it later, so it cannot be bent to fit what the screen shows. Do not set "judge":true until the current screen actually shows what the expectation needs; if it does not (a result may be in another pane: look with {"view":...}; a picker or notice may need another look), look first, because judging early only gives an UNCLEAR. When a later screen shows the outcome, set "judge":true (with no new plan for the same thing); a separate judge scores the frozen expectation against the screen, you do not. A sentence that only asks about the current screen (e.g. "Does the picker open?") has no actions: give plan and "judge":true together; the report marks such expectations as set after seeing the screen. One plan at a time, one per scenario sentence, in order.
@@ -391,6 +393,17 @@ async function runSteps(s, scen, o) {
   return res;
 }
 const toolNames = (s) => s.tools.map((t) => path.basename(t).replace(/\.(ts|js)$/, "")).join(", ") || "none (plain claude, no project commands, plugins or tools)";
+// See / Absent: exact text in the pane's recent output (scrollback included), checked by the lab, not a model.
+function directCheck(s, a) {
+  const see = "see" in a, text = String(see ? a.see : a.absent);
+  if (see) herdr(s, ["pane", "wait-output", s.target, "--match", text, "--source", "recent", "--timeout", String(a.timeout || 10000)], { timeout: (a.timeout || 10000) + 5000 });
+  const r = herdr(s, ["pane", "read", s.target, "--source", "recent", "--lines", "400"]);
+  const screen = r.ok ? r.stdout : "";
+  const found = screen.includes(text);
+  const verdict = see === found ? "pass" : "fail";
+  return { tried: `${see ? "See" : "Absent"} in pane ${s.target}: "${text}"`, expected: see ? `the exact text "${text}" is on screen` : `the exact text "${text}" is not on screen`,
+    screen, verdict, got: found ? `the text is on screen` : `the text is not on screen (recent output, last 400 lines)`, quote: found ? text : "", quoteOk: found ? "exact, checked by the lab" : "" };
+}
 // Plain English: the driver reads the screen before every move; the judge only sees the screen at each check.
 async function drivePlain(s, scen, o) {
   addReport(s, `## Scenario: ${scen.name}\n\n${scen.body.trim()}\n`);
@@ -416,12 +429,18 @@ async function drivePlain(s, scen, o) {
     if (d.why) { whys.push(d.why); history.push(`turn ${turn} why: ${d.why}`); }
     const acts = d.actions || [], wantJudge = !!(d.judge || d.done);
     if (pending && wantJudge) judgePending(screen, false);            // result of an earlier plan; expectation was frozen before acting
-    if (d.plan?.try && !pending) {
+    if (d.plan?.try && !pending && !/^\s*CHECK (SEE|ABSENT)\b/i.test(d.plan.try)) { // CHECK lines are judged by the lab, not the model
       pending = { ...d.plan, before: screen };
       history.push(`PLAN: ${d.plan.try} \u2014 expecting: ${d.plan.expect}`);
       if (!acts.length && wantJudge) judgePending(screen, true);      // a question about the screen as it is: no way to declare ahead
     }
     for (const a of acts) {
+      if ("see" in a || "absent" in a) { // exact text: the lab checks the pane itself, no model involved
+        const j = directCheck(s, a);
+        reportStep(s, `${res.length + 1}. ${j.tried}`, j.tried, j.expected, [], j.screen, j, "\n- **Expectation:** exact text, checked by the lab itself (no model)");
+        res.push(j.verdict); out(`${j.verdict.toUpperCase().padEnd(11)} ${res.length}. ${j.tried}`);
+        history.push(`turn ${turn}: CHECKED ${j.tried}: ${j.verdict}`); history.push(`JUDGED: ${j.tried}`); continue;
+      }
       let r; try { r = (("split" in a || "close" in a) && !panesAsked) ? `ACTION REFUSED: ${JSON.stringify(a)} \u2014 raw pane actions only when the scenario talks about panes`
         : ("screenshot" in a && !screenshotAsked) ? `ACTION REFUSED: screenshot \u2014 the scenario does not ask for one` : await act(s, a); } catch (e) { r = `ACTION FAILED: ${e}`; }
       did.push(r); history.push(`turn ${turn}: ${r}`);

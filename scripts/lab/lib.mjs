@@ -103,8 +103,8 @@ export function compileCase(agent, before, c, agentModel) {
       : `View ${pane(l.pane)}, type ${l.text} and press enter: it replies.`);
     else if (l.kind === "Expect") out.push(`Wait until Claude (Main) has finished its reply, then view ${pane(l.pane)} and wait for it to finish replying: ${l.text}.`);
     else if (l.kind === "Never") out.push(`View ${pane(l.pane)}: its newest reply does NOT do this: ${l.text}.`);
-    else if (l.kind === "See") out.push(`View ${pane(l.pane)}: it shows exactly "${lit(l.text)}".`);
-    else if (l.kind === "Absent") out.push(`View ${pane(l.pane)}: it does not show "${lit(l.text)}" anywhere.`);
+    else if (l.kind === "See") out.push(`CHECK SEE in ${pane(l.pane)}: view that pane, then use the action {"see":${JSON.stringify(lit(l.text))}}.`);
+    else if (l.kind === "Absent") out.push(`CHECK ABSENT in ${pane(l.pane)}: view that pane, then use the action {"absent":${JSON.stringify(lit(l.text))}}.`);
   }
   return out.join("\n");
 }

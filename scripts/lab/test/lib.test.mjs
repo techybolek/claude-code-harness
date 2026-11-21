@@ -96,5 +96,5 @@ test("compileCase types Before first, opens the agent, then runs the case in ord
   assert.match(body[1], /\/shadow --model haiku sum/);
   assert.match(body[3], /type explain DNS/);
   assert.match(body[4], /the sum pane.*: short\.$/);
-  assert.match(body[5], /does not show "Main says"/);
+  assert.match(body[5], /^CHECK ABSENT in the sum pane: .*\{"absent":"Main says"\}/);
 });
