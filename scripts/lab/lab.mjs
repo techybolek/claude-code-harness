@@ -341,8 +341,15 @@ async function drive(argv) {
 function helper(s, system, prompt) {
   const args = ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
     ...(s.testerModel ? ["--model", s.testerModel] : []), "--system-prompt", system, prompt];
-  const r = run("claude", args, { cwd: s.judgeDir, env: baseEnv(s.judgeHome), timeout: 180000, maxBuffer: 1 << 24 });
-  if (r.status !== 0) throw new Error(`claude helper failed: ${(r.stderr || r.stdout).slice(0, 400)}`);
+  const r = run("claude", args, { cwd: s.judgeDir, env: baseEnv(s.judgeHome), timeout: 300000, maxBuffer: 1 << 24 });
+  if (r.status !== 0) {
+    const why = r.error?.code === "ETIMEDOUT" ? "timed out after 300 s" : r.signal ? `killed by ${r.signal}` : r.error ? r.error.message : `exit ${r.status}`;
+    // Keep the input next to the report (scratch is deleted on stop) so the failed call can be replayed by hand.
+    const dump = path.join(REPORTS, `${s.reportId || s.id}-helper-failed-${Date.now()}.txt`);
+    fs.mkdirSync(REPORTS, { recursive: true });
+    fs.writeFileSync(dump, `# args\n${JSON.stringify(args.slice(0, -3))}\n\n# system\n${system}\n\n# prompt\n${prompt}\n`);
+    throw new Error(`claude helper failed (${why}; input saved to ${dump}): ${(r.stderr || r.stdout || "").slice(0, 400)}`);
+  }
   return r.stdout.trim();
 }
 
@@ -508,7 +515,7 @@ async function runAll(argv, o, scenarios) {
     } else { s.reportId = runId; save(s); }
     addReport(s, `_fresh lab ${s.id} (scenario ${n + 1} of ${scenarios.length})_\n`);
     try { verdicts.push(...(await (sc.plain ? drivePlain(s, sc, o) : runSteps(s, sc, o)))); }
-    catch (e) { addReport(s, `## ABORTED\n${e.message || e}\n`); err(`lab: ${e.message || e}`); process.exitCode = 1; }
+    catch (e) { verdicts.push("aborted"); addReport(s, `## ABORTED\n${e.message || e}\n`); err(`lab: ${e.message || e}`); process.exitCode = 1; }
     await finish(s);
   }
   const tallyText = tally(verdicts);

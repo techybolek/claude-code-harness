@@ -44,7 +44,7 @@ test("a missing screenshot capability is UNSUPPORTED, not pass, fail or unclear"
 });
 
 test("tally counts every verdict kind", () => {
-  assert.equal(tally(["pass", "pass", "pass", "unsupported"]), "3 pass, 0 fail, 0 unclear, 1 unsupported");
+  assert.equal(tally(["pass", "pass", "pass", "unsupported"]), "3 pass, 0 fail, 0 unclear, 1 unsupported, 0 aborted");
 });
 
 test("deny-list also withholds cloud, registry and VCS credentials", () => {

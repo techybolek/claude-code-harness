@@ -43,7 +43,7 @@ export function withCapability(j, did, tried) {
   if (!/screenshot/i.test(tried || "") || !did.some((d) => d.startsWith(UNSUPPORTED_MARK))) return j;
   return { ...j, verdict: "unsupported", note: [j.note, "the lab cannot do what was asked (no screenshot in herdr); nothing was tested"].filter(Boolean).join("; ") };
 }
-export const VERDICTS = ["pass", "fail", "unclear", "unsupported"];
+export const VERDICTS = ["pass", "fail", "unclear", "unsupported", "aborted"];
 export const tally = (verdicts) => VERDICTS.map((v) => `${verdicts.filter((x) => x === v).length} ${v}`).join(", ");
 // Is this process the lab's own `herdr server`? Checked before any signal is sent, because a pid can be reused.
 // cmdline and environ are the raw /proc contents (NUL-separated).
