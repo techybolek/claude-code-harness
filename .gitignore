@@ -16,6 +16,7 @@ skills/here-now
 !agents/**
 !shadows/
 !shadows/**
+shadows/*/reports/
 !hooks/
 !hooks/**
 hooks/security-gate.sh
