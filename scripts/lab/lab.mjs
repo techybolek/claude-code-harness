@@ -124,15 +124,20 @@ function doctor() {
     "needs pane send-text|send-keys|read|wait-output");
   const sc = h + cat("herdr", ["terminal"]) + cat("herdr", ["--help"]);
   chk("herdr screenshot (optional)", /screenshot/i.test(sc), /screenshot/i.test(sc) ? "supported" : "NOT supported by herdr 0.9.x: lab uses visible pane text only");
-  chk("project is a git repo (else all files minus deny-list)", run("git", ["rev-parse", "--show-toplevel"]).status === 0, process.cwd());
+  const git = run("git", ["rev-parse", "--show-toplevel"]).status === 0;
+  chk("project copy (optional)", git, git ? `${process.cwd()} is a git repo: tracked files are copied` : `${process.cwd()} is not a git repo: all files minus the deny-list are copied (pass --project <repo> to copy only tracked files)`);
   const cv = run("claude", ["--version"]); chk("claude binary", cv.status === 0, (cv.stdout || cv.stderr || "not found").trim());
   const ch = run("claude", ["--help"]).stdout || "";
   chk("claude isolation flags", ["--strict-mcp-config", "--setting-sources", "--tools", "--plugin-dir"].every((f) => ch.includes(f)), "--strict-mcp-config --setting-sources --tools --plugin-dir");
   chk("claude login", fs.existsSync(CLAUDE_CREDS), CLAUDE_CREDS);
-  chk("herdr claude integration", fs.existsSync(CLAUDE_HERDR_HOOK), CLAUDE_HERDR_HOOK + " — fix: herdr integration install claude");
+  chk("herdr claude integration", fs.existsSync(CLAUDE_HERDR_HOOK), fs.existsSync(CLAUDE_HERDR_HOOK) ? CLAUDE_HERDR_HOOK : `${CLAUDE_HERDR_HOOK} missing — fix: herdr integration install claude`);
   chk("tmp writable", (() => { try { fs.accessSync(TMP, fs.constants.W_OK); return true; } catch { return false; } })(), TMP);
-  let bad = 0;
-  for (const r of rows) { const optional = /optional|git repo/.test(r.name); out(`${r.ok ? "ok  " : optional ? "warn" : "FAIL"}  ${r.name} — ${r.detail}`); if (!r.ok && !optional) bad++; }
+  // Verdict first: in Claude Code this prints under "UserPromptSubmit operation blocked by hook", which reads like an error.
+  const opt = (r) => /optional/.test(r.name);
+  const bad = rows.filter((r) => !r.ok && !opt(r)).length, warns = rows.filter((r) => !r.ok && opt(r)).length;
+  out(bad ? `❌ lab doctor: ${bad} check(s) FAILED — the lab cannot run until they are fixed` :
+    `✅ lab doctor: healthy, the lab is ready${warns ? ` (${warns} optional warning${warns > 1 ? "s" : ""})` : ""}`);
+  for (const r of rows) out(`${r.ok ? "ok  " : opt(r) ? "warn" : "FAIL"}  ${r.name} — ${r.detail}`);
   const live = labIds(), stale = live.filter(isStale);
   if (live.length) out(`note: ${live.length} lab(s): ${live.map((i) => i + (stale.includes(i) ? " (STALE)" : "")).join(", ")}`);
   if (stale.length) out(`warn  ${stale.length} stale lab(s) left by a crashed or killed run; each may hold a copy of your model login in ${TMP}/<id>/. Remove with: lab stop --stale`);
