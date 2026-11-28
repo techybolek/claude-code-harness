@@ -6,6 +6,37 @@ Rolling log of reviewer/panel evaluations and the harness changes they produced.
 
 ---
 
+## 2026-11-28 — Self-improving harness: `/report-story` retro judged by a fresh agent, low-risk fixes auto-committed
+
+**Trigger:** "what is the best way to make my harness self-improving without my intervention: the session that did the work, or an independent one?" Reviewed the design session (`report-story-flow`, `7fac650a`) and the first run of `/report-story` (story 315751; session `9381009f`, continued as `7243b04a` after "move to background and exit").
+
+**What the first run showed:**
+- The flow worked end to end, and the backgrounded session crossed the overnight PR wait on its own: the wait died with the laptop shutdown (exit -1), the session woke at 14:22Z, found both PRs merged and ran Phases 4–6. No manual re-run.
+- The in-session retro logged 4 misses and made 3 proposals; 2 were applied. Visible in the transcript but never logged by the session: the merge wait started, killed and restarted; `state.md` corrupted and repaired; a user correction that arrived after the retro closed (it became a memory, not a fix). Self-evaluation caught outcome misses and missed its own process misses.
+- The existing mechanisms collect but don't close the loop: `/harness:steward` appears never to have completed a run (no `state/steward.json`, empty ledger); `state/friction.jsonl` has 19 entries, most targeting `claude-harness`, which the steward may not edit; the open items below go back to 07-28.
+
+**Changes** (`claude-harness` `8bd6bbe`; ADR-0008):
+- Phase 6: the working session only captures (`## Misses`); a fresh agent, not a fork, reads the run's transcripts, builds its own miss list and proposes fixes. Fixes are `auto` (script check or evidence-backed skill line: committed, one per commit, `fix(retro): …`, never pushed) or `ask` (gates, permissions, phase order). A miss that recurs after its fix must get a script check.
+- A git `post-commit` hook in `claude-harness` plays `sounds/harness_modified.wav` on `fix(retro)` commits.
+- Phase 3: the session crosses the approval wait itself, waits on every PR, and restarts a wait that dies with a PR still open.
+- Removed: the `retro` argument, "re-run to resume" as the advertised path, the long description.
+
+**Corrections from the user during the design:**
+- A reviewer's independence comes from the separate agent and context, not from a different Claude model (memory `feedback-reviewer-independence-is-context`).
+- `state.md` is a record and a backup for a lost session, not the normal way across the wait.
+- The code reviewer stays design-vs-code; no miss justifies widening it to the story.
+- Changes added to the PRs mid-run on 315751 were a one-time exception; no rule for them.
+
+**Status:** hypothesis, untested. The rewritten Phase 6 has not run.
+
+### Open items
+- [ ] After 2–3 stories: does the judge find misses that are absent from `## Misses`? If it finds everything unaided, drop the in-run miss logging.
+- [ ] After 2–3 stories: would the user have approved each `fix(retro)` commit? If not, narrow the `auto` class.
+- [ ] Has any miss recurred after its fix?
+- [ ] If the pattern holds: decide whether it replaces `/harness:steward`, the friction log and `/reflect` in `~/.claude` (needs a new ADR).
+
+---
+
 ## 2026-10-24 — Software-factory gap analysis: assembly line, not yet a factory
 
 **Trigger:** "do I have a software factory?" — harness vs 2026 practice (StrongDM/Delinea scenario validation, Pulumi's 7 rules, Firecrawl's intake→isolation→verify→merge→feedback line). Plan fact-checked by `/exec:review-plan` (3/3 codex NEEDS_WORK, all findings accepted).

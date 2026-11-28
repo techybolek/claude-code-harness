@@ -1,6 +1,6 @@
 # ADR-0006: Human gates on global harness edits and commits
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0008
 - **Date:** 2026-07-24 (harness edits), 2026-10-28 (commits)
 
 ## Context
