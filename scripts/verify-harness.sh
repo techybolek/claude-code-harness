@@ -83,6 +83,8 @@ for d in "$CLAUDE_DIR"/skills/*/; do
     name=$(basename "$d")
     # synced/ holds the claude.ai account skills, one level deeper, managed by Claude Code
     [ "$name" = synced ] && continue
+    # a folder with .claude-plugin/plugin.json is a plugin (mod) Claude Code auto-loads, not a skill
+    [ -f "$d/.claude-plugin/plugin.json" ] && continue
     if [ ! -f "$d/SKILL.md" ]; then
         fail "skill '$name' has no SKILL.md" "add $d/SKILL.md or remove the directory"
     elif ! python3 -c "import re,sys,yaml; yaml.safe_load(re.match(r'^---\n(.*?)\n---\n', open(sys.argv[1]).read(), re.S).group(1))" "$d/SKILL.md" 2>/dev/null; then
