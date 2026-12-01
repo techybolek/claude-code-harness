@@ -52,7 +52,7 @@ notes:
 options (run, start):
   --tool NAME      what exists in the lab's claude (repeatable): a Claude tool name (Read, Bash, ...; none = no tools),
                    a plugin dir (--plugin-dir), a .claude dir (copied into the project copy), or NAME = the .claude dir
-                   up from the cwd that has commands/NAME.md
+                   up from the cwd that has commands/NAME.md, or ~/.claude/skills/NAME when that is a plugin
   --project DIR    project to copy (default: cwd). git ls-files when a repo, minus secrets/agent/expectation files.
   --model M        model of the claude under test (e.g. haiku); driver and judge use Claude's default
   --tester-model M model of the lab's driver and judge (default: Claude's default)
@@ -185,12 +185,14 @@ function resolveClaudeTools(names) {
     if (isClaudeBuiltin(n)) { builtin.push(n); continue; }
     const p = fs.existsSync(n) ? path.resolve(n) : null;
     if (p && fs.existsSync(path.join(p, ".claude-plugin", "plugin.json"))) { plugins.push(p); continue; }
+    const userPlugin = path.join(USER_CLAUDE, "skills", n); // a plugin Claude Code auto-loads from ~/.claude/skills/NAME
+    if (!p && fs.existsSync(path.join(userPlugin, ".claude-plugin", "plugin.json"))) { plugins.push(userPlugin); continue; }
     if (p && path.basename(p) === ".claude") { dotClaude.push(p); continue; }
     if (p && fs.existsSync(path.join(p, ".claude"))) { dotClaude.push(path.join(p, ".claude")); continue; }
     const found = !p && (up(n) || (fs.existsSync(path.join(USER_CLAUDE, "commands", n + ".md")) ? USER_CLAUDE : null));
     if (found === USER_CLAUDE) { userCmds.push(userCommand(n)); continue; }
     if (found) { dotClaude.push(found); continue; }
-    die(`tool "${n}" not found: not a Claude tool name (Read, Bash, ...), not a plugin dir (.claude-plugin/plugin.json), not a .claude dir, and no .claude/commands/${n}.md up from ${process.cwd()}`, 2);
+    die(`tool "${n}" not found: not a Claude tool name (Read, Bash, ...), not a plugin dir (.claude-plugin/plugin.json) here or in ~/.claude/skills/${n}, not a .claude dir, and no .claude/commands/${n}.md up from ${process.cwd()}`, 2);
   }
   if (dotClaude.length > 1) die(`only one .claude dir can be the project's: got ${dotClaude.join(", ")}`, 2);
   // Never copy a user-level .claude (it holds the login and history): name its commands instead.
