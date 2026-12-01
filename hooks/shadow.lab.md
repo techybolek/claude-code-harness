@@ -5,8 +5,11 @@ Run: `node ~/.claude/scripts/lab/lab.mjs run ~/.claude/hooks/shadow.lab.md --too
 In Claude, type /shadow --help and press enter: a guide appears that mentions "/shadow send" and "--wake steps", and no assistant reply appears.
 Type /shadow and press enter: it shows "Saved shadows" and "Open shadows: none".
 
-## Refused before Main has a message
-In Claude, type /shadow check Main's replies for mistakes and press enter: a line says "send Main a message first" and no new pane opens.
+## Opens before Main has a message
+In Claude, type /shadow --name early restate Main's latest reply in one sentence and press enter: a line beginning "Opened shadow" appears.
+View the new pane: it shows "Watching Main".
+View the Claude pane, type Reply with one word: hello and press enter: Claude answers.
+View the early pane and wait for it to finish: it shows a reply after "Watching Main" about Main's one-word hello reply.
 
 ## A watcher with --wake steps flags a failed step and sends it back to Main
 In Claude, type Reply with one word: hi and press enter: Claude answers.
