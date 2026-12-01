@@ -35,7 +35,9 @@ reported=$(jq -r '.result.pane.agent_session.value // ""' <<<"$info")
 
 r=$(herdr pane split "$pane" --direction right --cwd "$cwd" --no-focus 2>&1) || fail "herdr pane split: $r"
 np=$(jq -r '.result.pane.pane_id' <<<"$r")
-name="split-${sid: -6}"
+name="split-${sid: -6}"  # a second split of the same session gets -2, -3, ...
+taken=$(herdr agent list 2>/dev/null | jq -r '.result.agents[].name // empty')
+for i in $(seq 2 99); do grep -qx "$name" <<<"$taken" || break; name="split-${sid: -6}-$i"; done
 if ! r=$(herdr agent start "$name" --kind claude --pane "$np" --timeout 20000 -- --resume "$sid" --fork-session "$NOTICE" 2>&1); then
   herdr pane close "$np" >/dev/null 2>&1
   fail "herdr agent start: $r"
