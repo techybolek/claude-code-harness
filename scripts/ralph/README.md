@@ -56,11 +56,9 @@ state is on disk; a dropped terminal loses only live output, not progress.
 PR hook (`/ralph:ship` step 7): the project's own `<project>/.claude/scripts/ralph-pr-hook.sh`,
 else `pr-hooks/<path-slug>.sh` here. Project-specific paperwork belongs in the project's hook.
 
-Related slash commands (`~/.claude/commands/ralph/`): `ship` (creates the
-task folder: `tasks.md` holding only the `**Source spec:**` line — the first
-iteration writes the checklist), `continue-dev` (manual single-session
-implementation; also starts a task from a spec),
-`clean` (bulk worktree/branch removal). `~/.claude/scripts/next-task-number.sh`
+Related slash command: `/ralph:ship` (creates the task folder: `tasks.md`
+holding only the `**Source spec:**` line — the first iteration writes the
+checklist). `~/.claude/scripts/next-task-number.sh`
 allocates NNNN across SPEC/ACTIVE + SPEC/ARCHIVE.
 
 ### ralph-pipeline.sh — the uber script
@@ -189,8 +187,8 @@ Missing config is fine — the review runs without extra validation commands.
 
 There is no plan stage (strategic-plan archived 2026-09-23): the implementer
 writes its own `tasks.md` from the spec and adapts it as it learns. The
-exception is the spec's **Hard Invariants** section (`spec:refine` /
-`spec:bug-report` templates): constraints that hold no matter what (e.g. "public portal
+exception is the spec's **Hard Invariants** section (`spec:refine`
+template): constraints that hold no matter what (e.g. "public portal
 renders unchanged"). AGENT_PROMPT.md binds the agent to re-verify an invariant
 after any change that could affect it — especially self-initiated fixes, which
 is exactly how the 07-28 portal bug shipped (an unreviewed iter-4 fix). The

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[ -n "$SHADOW_NAME" ] && exit 0  # shadow panes: never speak or cut off the main session
 # Stop hook: speak the last assistant reply via edge-tts.
 VOICE="${CLAUDE_TTS_VOICE:-en-US-AriaNeural}"
 MAX=400

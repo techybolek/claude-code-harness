@@ -14,7 +14,7 @@ export const meta = {
 // Started as a verbatim extraction of run-review-flow.js's Validate + Code review
 // phases (session d07c2fb6, 2026-07-25). NO LONGER IN LOCKSTEP with that file, as of
 // the 2026-08-27 revamp — two deliberate divergences:
-//   1. Validation is off by default. Whatever produced the diff (ralph, continue-dev,
+//   1. Validation is off by default. Whatever produced the diff (ralph,
 //      run-flow) already ran the suite; re-running it whole is repeat cost that
 //      delays the panel and proves nothing new.
 //   2. The sonnet triage gate and the sonnet fixer are collapsed into ONE opus
@@ -22,7 +22,7 @@ export const meta = {
 //      fixer to repair everything triage confirmed, with no seat empowered to say
 //      "real, but not worth fixing".
 // run-review-flow.js kept the old two-seat shape until it was archived
-// (2026-09-18, commands-archive/workflows/). Policy for the codex panel itself
+// (2026-09-18; see git history). Policy for the codex panel itself
 // lives in scripts/review/prompts/CODE_REVIEW_POLICY.md.
 const _args = typeof args === 'string' ? JSON.parse(args) : (args ?? {})
 // No plan (the default since strategic-plan was dropped): the spec takes the

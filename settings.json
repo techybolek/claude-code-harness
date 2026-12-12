@@ -54,7 +54,7 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
-            "timeout": 60
+            "timeout": 5
           }
         ]
       },
@@ -128,7 +128,7 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
-            "timeout": 60
+            "timeout": 5
           }
         ]
       }
@@ -139,7 +139,7 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
-            "timeout": 60
+            "timeout": 5
           }
         ]
       }
@@ -150,7 +150,7 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
-            "timeout": 60
+            "timeout": 5
           }
         ]
       }
@@ -163,16 +163,7 @@
   },
   "enabledPlugins": {
     "typescript-lsp@claude-plugins-official": false,
-    "skill-creator@claude-plugins-official": false,
-    "runpod@runpod": false
-  },
-  "extraKnownMarketplaces": {
-    "runpod": {
-      "source": {
-        "source": "github",
-        "repo": "runpod/runpod-plugins-official"
-      }
-    }
+    "skill-creator@claude-plugins-official": false
   },
   "skipDangerousModePermissionPrompt": true,
   "skipWorkflowUsageWarning": true,
@@ -181,17 +172,6 @@
   "switchModelsOnFlag": true,
   "agentPushNotifEnabled": true,
   "skillOverrides": {
-    "here-now": "off",
-    "harden": "off",
-    "explain-diff": "off",
-    "explore": "off",
-    "spec:advanced-discovery": "off",
-    "spec:critique": "off",
-    "spec:tech-refine": "off",
-    "spec:bug-report": "off",
-    "exec:panel-report": "off",
-    "ralph:continue-dev": "off",
-    "exec:implement": "off",
-    "discovery-flow": "off"
+    "here-now": "off"
   }
 }

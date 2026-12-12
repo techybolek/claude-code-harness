@@ -71,8 +71,8 @@ and the safety validator, and merge `settings.json` by hand rather than overwrit
 Start read-only. Get a feel for the findings before you let anything act on them.
 
 ```bash
-# read-only: codex lens panel over the uncommitted tree, findings report, changes nothing
-/exec:panel-report [spec-path]
+# codex lens panel over this session's changes, findings triaged with you
+/exec:review
 ```
 
 The review→fix loop is the `review-flow-only` workflow. `/ralph:ship` runs it for
@@ -121,7 +121,6 @@ get ignored.
 
 ```bash
 /spec:refine          # vague request  -> specification
-/spec:tech-refine     # spec           -> technical architecture
 /ralph:ship [spec]    # spec (default: newest) -> implement in a worktree -> codex review -> fix
 ```
 
