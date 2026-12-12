@@ -37,13 +37,16 @@ while IFS=$'\t' read -r where script; do
         fail "$where references missing script: $script" "create it or remove the registration from settings.json"
     fi
 done < <(python3 - "$CLAUDE_DIR/settings.json" <<'PYEOF'
-import json, sys
+import json, re, sys
 cfg = json.load(open(sys.argv[1]))
 def script_of(cmd):
     # skip interpreter words, return the first path-like token
     for tok in cmd.split():
         if tok in ("bash", "sh", "python3", "python", "node", "npx") or tok.startswith("-"):
             continue
+        # guarded form: f=/path/x.sh; [ -f "$f" ] && bash "$f"
+        if re.match(r"^[A-Za-z_]\w*=", tok):
+            tok = tok.split("=", 1)[1].rstrip(";")
         return tok.strip("'\"")
     return cmd
 for event, groups in cfg.get("hooks", {}).items():
