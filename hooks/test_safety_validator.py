@@ -31,6 +31,12 @@ CASES = [
     (True,  "Bash", "git -C /repo commit -n -m x"),
     (True,  "Bash", "git push --no-verify origin main"),
     (True,  "Bash", "npm test && git commit --no-verify -am x"),
+    (True,  "Bash", "git am -n patch.mbox"),
+    (True,  "Bash", "git merge --no-verify feature"),
+    (True,  "Bash", "git rebase --no-verify main"),
+    (True,  "Bash", "git cherry-pick --no-verify abc"),
+    (True,  "Bash", "git revert --no-verify abc"),
+    (True,  "Bash", "git commit -m '#12 fix' --no-verify"),
 
     # --- must be ALLOWED (regressions from the old hook) ------------------
     (False, "Bash", "rm -rf /home/tromanow/proj/node_modules"),
@@ -53,6 +59,9 @@ CASES = [
     (False, "Bash", "git log -n 5"),
     (False, "Bash", "grep -rn -- --no-verify ."),
     (False, "Bash", "git -c core.x=y commit -am fix"),
+    (False, "Bash", "git commit -m x # --no-verify is disabled"),
+    (False, "Bash", "git merge -n feature"),
+    (False, "Bash", "git push -n origin main"),
 
     # --- non-Bash tools are no longer this hook's business ----------------
     (False, "Read",  "/home/tromanow/proj/.env"),

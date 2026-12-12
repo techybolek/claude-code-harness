@@ -1,11 +1,11 @@
 # Code-review policy — codex reviewer prompt + lenses
 
-Single source of truth for what the codex code reviewers check. Read at runtime by the
-wrapper agents in `~/.claude/workflows/review-flow-only.js` and
-`~/.claude/workflows/codex-panel-report.js`, which paste it into codex's prompt (codex
-cannot read `~/.claude`). The REALISM_RULE and round-2+ severity floor live in
-`review-flow-only.js`, as does the fix policy (the opus adjudicator's prompt).
-Extracted 2026-09-23 from the archived `exec:review-loop` / `exec:review-panel` commands.
+Single source of truth for what the codex code reviewers check. `scripts/review/run-panelist.py`
+reads it at runtime: it takes the fenced reviewer prompt and the Lenses table, fills the
+placeholders, and pastes the result into codex's prompt (codex cannot read `~/.claude`). Keep the
+placeholder wording stable: the script fails loudly ("policy drift") if one is left unfilled.
+The realism and round-2+ severity floors live in that script; the fix policy (the opus
+adjudicator's prompt) lives in `workflows/review-flow-only.js`.
 
 ## Committed-range mode
 

@@ -123,22 +123,20 @@ const CODEX_CODE_OUT = {
     verdict: { enum: ['PASS', 'NEEDS_WORK', 'UNAVAILABLE'] },
     blocking: { type: 'array', items: { type: 'string' } },
     nits: { type: 'array', items: { type: 'string' } },
+    command: { type: 'string' },
+    reason: { type: 'string' },
   },
 }
 
-// ---------- prompts (reviewer policy: scripts/review/prompts/CODE_REVIEW_POLICY.md) ----------
-const REALISM_RULE = `Realism floor: a blocking finding's failure scenario must be reachable by a realistic actor through the app's actual entry points — the UI as built or the documented API contract. Scenarios requiring inputs the UI cannot produce, concurrency the deployment does not actually exhibit, or data magnitudes outside the domain's real ranges are nits. Rigor machinery (locks, concurrency proofs, fault injection, extra precision handling) is warranted only where the spec/plan explicitly asks for it — an unrequested rigor upgrade is a nit, never blocking.`
+// ---------- panelists ----------
+// scripts/review/run-panelist.py composes the reviewer prompt from
+// scripts/review/prompts/CODE_REVIEW_POLICY.md, runs codex (or pi), and parses the
+// "### Review" report into JSON. The wrapper agent only runs that one command:
+// prompt text, the repo path and the findings never pass through its hands.
 
 // One codex model for every lens and the re-review: gpt-6-sol costs about what 5.6 Terra did
 // (50/250 credits per MTok) and half of 5.6 Sol, so the old per-lens Sol/Terra split no longer pays.
 const CODEX_MODEL = 'gpt-6-sol'
-
-const codexWrapperRules = (slug, model) => `Run codex from the repo root${repoRoot ? ` (${repoRoot} — cd there first)` : ''} in ONE Bash call with timeout 600000: write the composed prompt to a temp file, then
-   codex exec -m ${model} --sandbox read-only --ephemeral -o <tmpdir>/codex-review-${slug}.md - < <tmpdir>/codex-prompt-${slug}.md
-The "-${slug}" filename suffix is MANDATORY — parallel panelists share the temp dir, and unsuffixed files get overwritten by the other reviewers mid-run.
-Then read the output file and transcribe codex's findings VERBATIM into the structured output — do not re-judge, drop, merge, or add findings of your own.
-
-If the codex CLI is missing, exits non-zero, produces no output file, or hits the timeout: return verdict UNAVAILABLE with all lists empty. Never invent a review, never retry more than once.`
 
 // Fallback reviewers when codex is UNAVAILABLE (e.g. the workspace spend cap): Fireworks
 // models run through pi, one family per lens. Picked by a 2026-09-28 quality/cost probe;
@@ -147,18 +145,28 @@ const FIREWORKS_LENS_MODEL = { correctness: 'glm-5p3', resilience: 'deepseek-v4p
 const FIREWORKS_REREVIEW_MODEL = 'glm-5p3'
 let reviewer = 'codex' // flips to 'fireworks' for the rest of the run on a codex outage
 
-const fireworksWrapperRules = (slug, model) => {
-  const diffCmd = baseRef
-    ? `git diff ${baseRef}`
-    : '`git diff HEAD`, then for each untracked file in `git status --porcelain` its full contents under a "=== untracked: <path>" header'
-  return `The reviewer is the Fireworks model ${model}, run through the pi CLI. Wherever this prompt says "codex", read it as that model: it likewise cannot read ~/.claude, so the composed prompt must be self-contained. It has read/grep/list tools over the repo but NO shell — so the composed prompt must say the diff under review is in the attached patch file, and must NOT tell it to run git (this overrides any "tell codex to run git diff" instruction above).
+const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 
-Run it from the repo root${repoRoot ? ` (${repoRoot} — cd there first)` : ''} in ONE Bash call with timeout 600000: write the composed prompt to <tmpdir>/rev-prompt-${slug}.md and the diff under review (${diffCmd}) to <tmpdir>/rev-diff-${slug}.patch, then
-   timeout 580 pi --provider fireworks --model accounts/fireworks/models/${model} --no-session -t read,grep,list -p @<tmpdir>/rev-prompt-${slug}.md @<tmpdir>/rev-diff-${slug}.patch < /dev/null > <tmpdir>/rev-out-${slug}.md
-The "< /dev/null" is MANDATORY — without it pi blocks on stdin until the timeout. The "-${slug}" suffix is MANDATORY — parallel panelists share the temp dir.
-Then read the output file and transcribe the model's findings VERBATIM into the structured output — do not re-judge, drop, merge, or add findings of your own.
+function panelistCommand(lens, round, notes) {
+  const model = reviewer === 'codex' ? CODEX_MODEL : (lens ? FIREWORKS_LENS_MODEL[lens] : FIREWORKS_REREVIEW_MODEL)
+  const argv = ['python3', '~/.claude/scripts/review/run-panelist.py', '--policy', 'code',
+    '--repo', repoRoot ? shq(repoRoot) : '"$PWD"', '--plan', shq(planPath),
+    ...(specPath ? ['--spec', shq(specPath)] : []),
+    ...(_args.planPath ? [] : ['--plan-is-spec']),
+    ...(baseRef ? ['--base-ref', shq(baseRef)] : []),
+    ...(lens ? ['--lens', lens] : ['--rereview', String(round)]),
+    '--reviewer', reviewer, '--model', model]
+  return `${argv.join(' ')} <<'PANELIST_NOTES_EOF'\n${JSON.stringify({ notes })}\nPANELIST_NOTES_EOF`
+}
 
-If pi exits non-zero, the output file is empty, or the timeout hits: return verdict UNAVAILABLE with all lists empty. Never invent a review, never retry more than once.`
+function panelistPrompt(lens, round, notes = []) {
+  return `Run this exact command in ONE Bash call with timeout 600000, unchanged:
+
+\`\`\`bash
+${panelistCommand(lens, round, notes)}
+\`\`\`
+
+It runs one code reviewer and prints one JSON object. Return that object as your structured output, every field and every string exactly as printed: drop nothing, add nothing, do not judge the findings. If it prints no JSON, return verdict UNAVAILABLE with empty lists and the command's error output as reason. Do not run it more than once.`
 }
 
 // Only the adjudicator uses this now — it does not read CODE_REVIEW_POLICY.md, so the
@@ -224,34 +232,14 @@ Return structured output: status SUCCESS only if there are no genuine regression
 // Lens keys must match the Lenses table in scripts/review/prompts/CODE_REVIEW_POLICY.md — definitions live there only.
 const CODE_LENSES = ['correctness', 'resilience', 'tests']
 
-function codexCodeReviewerPrompt(lens, round = 1, applied = [], disputed = [], deviations = [], declined = []) {
-  const declinedNote = declined.length
-    ? `\n## Findings the adjudicator judged REAL but deliberately did NOT fix — append this block verbatim to codex's prompt\nEach carries the reason it was left unfixed and the residual risk accepted. That was a deliberate ruling, recorded for the human. Do NOT re-report these as blocking. Report one again ONLY if you can show the accepted residual risk was understated because the defect is reachable in a way the rationale did not consider — say which.\n${declined.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    : ''
-  const deviationsNote = deviations.length
-    ? `\n## Plan deviations already ESCALATED for human decision — append this block verbatim to codex's prompt\nThese plan-vs-code conflicts are already escalated for human ruling. Do NOT re-report them, as blocking or otherwise.\n${deviations.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    : ''
-  const appliedNote = applied.length
-    ? `\n## Fixes applied in earlier rounds — append this block verbatim to codex's prompt\nFor EACH finding below, verify the fix actually lies on the code path the finding's scenario exercises: read the fix, then trace the scenario's entry point (route config → the component the route really renders → its template/inheritance chain; or caller → callee) and confirm it reaches the changed code. A fix that compiles but sits on a different component/route/path than the scenario described is NOT fixed — re-report it as blocking prefixed "UNFIXED:". If the fix does address the scenario, do not re-litigate it for rigor.\n${applied.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    : ''
-  const disputedNote = disputed.length
-    ? `\n## Findings the triage gate REJECTED as stale, duplicate, or unrealistic — append this block verbatim to codex's prompt\nEach carries the gate's classification and rationale. Re-report one as blocking ONLY if you can state a concrete trigger path through the app's real entry points that refutes the rationale; otherwise do not re-report it.\n${disputed.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    : ''
-  const role = lens
-    ? `Add a lens line: codex is one of ${CODE_LENSES.length} parallel independent reviewers of the same diff and must run ALL the angles but dig deepest on the \`${lens}\` lens — copy that lens's full definition from the policy file's Lenses table into codex's prompt (codex cannot read ~/.claude), and tell it to report every blocking finding it sees regardless of lens. Also append this realism floor verbatim: "${REALISM_RULE}"`
-    : `Tell codex it is the single round-${round} re-reviewer verifying the diff after a fix round: run ALL the lens angles — copy every lens definition from the policy file's Lenses table into codex's prompt (codex cannot read ~/.claude) — in one coherent pass. Also append this severity floor verbatim: "Severity floor for this re-review round: report as blocking ONLY defects with a concrete failure scenario — a specific input or state under which the code produces wrong results, crashes, or a test passes/fails falsely. Changes that merely make a test, wait, or check more rigorous, exhaustive, or precise without such a scenario are nits." Also append this realism floor verbatim: "${REALISM_RULE}"`
-  return `You are the thin wrapper for ${lens ? 'one of the cross-model Codex code panelists' : 'the cross-model Codex code re-reviewer'} You do NOT review any code yourself — codex is the reviewer; you only compose its prompt, run the CLI, and transcribe its report.
-${cwdNote}
-1. Read ~/.claude/scripts/review/prompts/CODE_REVIEW_POLICY.md in full.
-2. Compose codex's prompt: the policy file's reviewer prompt with {plan-file-path} = ${planPath}${specPath ? ` and {spec-file-path} = ${specPath}` : ' and no spec (omit spec-specific instructions)'}.${baseRef ? ` baseRef = ${baseRef}: apply the policy file's committed-range mode — the composed codex prompt MUST tell codex to run \`git diff ${baseRef}\` (never bare git diff) as the diff under review.` : ''} ${role} Tell codex to report in the reviewer prompt's exact "### Review" format. The composed prompt must be fully self-contained: paste the reviewer prompt text and lens definitions themselves — never instruct codex to read files under ~/.claude.
-3. ${reviewer === 'codex'
-    ? codexWrapperRules(lens ? `code-r${round}-${lens}` : `code-r${round}`, CODEX_MODEL)
-    : fireworksWrapperRules(lens ? `code-r${round}-${lens}` : `code-r${round}`, lens ? FIREWORKS_LENS_MODEL[lens] : FIREWORKS_REREVIEW_MODEL)}
-${appliedNote}${disputedNote}${declinedNote}${deviationsNote}
-Structured output:
-- verdict: PASS | NEEDS_WORK | UNAVAILABLE
-- blocking: list of strings, one per blocking finding from codex's report — "file:line — what's wrong — the input/scenario that triggers it — expected fix". Findings codex reports under "Plan deviations" (or labels PLAN-DEVIATION) go in this list too, verbatim with the PLAN-DEVIATION label kept, and count toward a NEEDS_WORK verdict — the triage gate is the adjudicator that escalates them for human decision.
-- nits: list of strings`
+function reReviewNotes(applied, disputed, deviations, declined) {
+  const list = xs => xs.map((f, i) => `${i + 1}. ${f}`).join('\n')
+  const notes = []
+  if (applied.length) notes.push(`## Fixes applied in earlier rounds\nFor EACH finding below, verify the fix actually lies on the code path the finding's scenario exercises: read the fix, then trace the scenario's entry point (route config → the component the route really renders → its template/inheritance chain; or caller → callee) and confirm it reaches the changed code. A fix that compiles but sits on a different component/route/path than the scenario described is NOT fixed — re-report it as blocking prefixed "UNFIXED:". If the fix does address the scenario, do not re-litigate it for rigor.\n${list(applied)}`)
+  if (disputed.length) notes.push(`## Findings the adjudicator REJECTED as stale, duplicate, or unrealistic\nEach carries the classification and rationale. Re-report one as blocking ONLY if you can state a concrete trigger path through the app's real entry points that refutes the rationale; otherwise do not re-report it.\n${list(disputed)}`)
+  if (declined.length) notes.push(`## Findings the adjudicator judged REAL but deliberately did NOT fix\nEach carries the reason it was left unfixed and the residual risk accepted. That was a deliberate ruling, recorded for the human. Do NOT re-report these as blocking. Report one again ONLY if you can show the accepted residual risk was understated because the defect is reachable in a way the rationale did not consider — say which.\n${list(declined)}`)
+  if (deviations.length) notes.push(`## Plan deviations already ESCALATED for human decision\nDo NOT re-report them, as blocking or otherwise.\n${list(deviations)}`)
+  return notes
 }
 
 function adjudicatorPrompt(blocking, round, priorRejected = [], priorDeclined = []) {
@@ -295,11 +283,11 @@ Where two findings describe the same defect, fix it once. Do not address nits. D
 Test scope: the single covering test or spec file per finding is the ceiling. Re-run only that after a failed attempt — never the feature-wide or full suite.
 
 ## Output
-The four lists together must account for EVERY finding above — one bucket each, nothing dropped.
-- fixed: "{finding} — {what changed} — {how you verified the scenario}"
-- rejected: "{finding} — STALE|UNREALISTIC|DUPLICATE — {evidence}"
-- declined: "{finding} — {why fixing is not warranted} — {residual risk accepted}"
-- planDeviations: "{finding} — {which plan clause vs which code reality} — {why fixing toward the plan's letter would be wrong}"
+The four lists together must account for EVERY finding above — one bucket each, nothing dropped. Start every entry with its finding's number as "#N — " (e.g. "#3 — "); the workflow checks that every number from 1 to ${blocking.length} appears, and treats a missing one as unresolved.
+- fixed: "#N — {finding} — {what changed} — {how you verified the scenario}"
+- rejected: "#N — {finding} — STALE|UNREALISTIC|DUPLICATE (of #M) — {evidence}"
+- declined: "#N — {finding} — {why fixing is not warranted} — {residual risk accepted}"
+- planDeviations: "#N — {finding} — {which plan clause vs which code reality} — {why fixing toward the plan's letter would be wrong}"
 - status: SUCCESS unless you were unable to complete the repairs you committed to; filesChanged; summary; issues ("None" if none).
 - friction (omit when none; separate from the four lists): anything that cost you real time and would cost the next agent the same — an instruction that was unclear or wrong, a missing script or doc, an environment step you had to work out. One entry each: scope "harness" (the cause is under ~/.claude: prompts, commands, scripts, skills) or "project" (the cause is in this repo or its environment), what happened, what you wanted instead, cost (rough minutes or retries), files. A finding simply being hard to fix is not friction.`
 }
@@ -327,6 +315,7 @@ let declined = []      // adjudicator: real, deliberately unfixed — surfaced f
 const friction = []    // adjudicator-reported friction — the launcher logs it for the steward
 let planDeviations = [] // adjudicator: plan-vs-code conflicts — human decision, never auto-fixed
 const fixedFindings = []
+let panelUp = 0 // round-1 lens panelists that actually reviewed; < CODE_LENSES.length = a partial panel
 if (validation !== 'FAIL') {
   let fixed = 0
   let prevBlocking = Infinity
@@ -335,7 +324,7 @@ if (validation !== 'FAIL') {
     let r
     if (round === 1) {
       const runPanel = () => parallel(CODE_LENSES.map(l => () =>
-        agent(codexCodeReviewerPrompt(l), { label: `code review r1:${reviewer}:${l}`, model: 'haiku', phase: 'Code review', schema: CODEX_CODE_OUT })))
+        agent(panelistPrompt(l, 1), { label: `code review r1:${reviewer}:${l}`, model: 'haiku', phase: 'Code review', schema: CODEX_CODE_OUT })))
       let raw = await runPanel()
       let panel = raw.filter(p => p && p.verdict !== 'UNAVAILABLE')
       if (!panel.length && raw.some(p => p?.verdict === 'UNAVAILABLE')) {
@@ -344,6 +333,7 @@ if (validation !== 'FAIL') {
         raw = await runPanel()
         panel = raw.filter(p => p && p.verdict !== 'UNAVAILABLE')
       }
+      panelUp = panel.length
       log(`${reviewer} lens panelists up: ${panel.length}/${CODE_LENSES.length}`)
       if (!panel.length) {
         const outage = raw.some(p => p?.verdict === 'UNAVAILABLE')
@@ -357,7 +347,7 @@ if (validation !== 'FAIL') {
         nits: panel.flatMap(p => p.nits ?? []),
       }
     } else {
-      const reReview = () => agent(codexCodeReviewerPrompt(null, round, appliedFixes, rejected, planDeviations, declined), { label: `code review r${round}:${reviewer}`, model: 'haiku', phase: 'Code review', schema: CODEX_CODE_OUT })
+      const reReview = () => agent(panelistPrompt(null, round, reReviewNotes(appliedFixes, rejected, planDeviations, declined)), { label: `code review r${round}:${reviewer}`, model: 'haiku', phase: 'Code review', schema: CODEX_CODE_OUT })
       r = await reReview()
       if (r?.verdict === 'UNAVAILABLE' && reviewer === 'codex') {
         log(`codex unavailable at round ${round} — falling back to Fireworks`)
@@ -370,6 +360,7 @@ if (validation !== 'FAIL') {
     reviewNits = r.nits ?? []
     const tag = () => {
       const bits = []
+      if (panelUp < CODE_LENSES.length) bits.push(`partial panel ${panelUp}/${CODE_LENSES.length}`)
       if (planDeviations.length) bits.push(`${planDeviations.length} plan deviations escalated`)
       if (declined.length) bits.push(`${declined.length} declined`)
       return bits.length ? `; ${bits.join(', ')}` : ''
@@ -404,6 +395,18 @@ if (validation !== 'FAIL') {
     log(`adjudicate r${round}: ${justFixed.length} fixed, ${(a.rejected ?? []).length} rejected, ${(a.declined ?? []).length} declined, ${(a.planDeviations ?? []).length} plan deviations escalated`)
 
     if (a.status !== 'SUCCESS') { review = 'UNRESOLVED'; unresolvedFindings = blocking; break }
+
+    // Every finding must come back in exactly one list, tagged "#N". A finding the
+    // adjudicator silently dropped would otherwise vanish and the run could PASS.
+    const accounted = new Set([...justFixed, ...(a.rejected ?? []), ...(a.declined ?? []), ...(a.planDeviations ?? [])]
+      .map(e => (String(e).match(/^\s*#(\d+)\b/) ?? [])[1]).filter(Boolean).map(Number))
+    const dropped = blocking.map((f, i) => [i + 1, f]).filter(([n]) => !accounted.has(n))
+    if (dropped.length) {
+      log(`adjudicate r${round}: ${dropped.length} finding(s) not accounted for: #${dropped.map(([n]) => n).join(', #')}`)
+      review = 'UNRESOLVED'
+      unresolvedFindings = dropped.map(([n, f]) => `Not adjudicated (round ${round}, #${n}): ${f}`)
+      break
+    }
 
     // Nothing was fixed => the code is byte-identical to what the panel just read.
     // Re-reviewing it would regenerate the same findings, so stop here: every
@@ -443,6 +446,7 @@ return {
   retestIssues,
   review,
   reviewer,
+  panel: { up: panelUp, of: CODE_LENSES.length },
   unresolvedFindings,
   // Real defects nobody repaired — these need a human read, not just the summary line.
   declined,

@@ -178,6 +178,27 @@ def check_redirections(tokens):
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 
 
+def strip_comments(command):
+    """Drop unquoted shell comments (# at the start of a word, to end of line)."""
+    out, quote, prev = [], None, " "
+    lines = command.split("\n")
+    for line in lines:
+        kept = []
+        for ch in line:
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and prev in " \t;&|(":
+                break
+            kept.append(ch)
+            prev = ch
+        out.append("".join(kept))
+        prev = " "
+    return "\n".join(out)
+
+
 def check_git(args):
     """Block git commit/push/merge that skips the repo's hooks."""
     i = 0
@@ -188,7 +209,7 @@ def check_git(args):
     sub, rest = args[i], args[i + 1:]
     if sub not in ("commit", "push", "merge", "cherry-pick", "revert", "am", "rebase"):
         return
-    if "--no-verify" in rest or (sub == "commit" and any(
+    if "--no-verify" in rest or (sub in ("commit", "am") and any(
             re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", t) for t in rest)):
         block("git --no-verify skips the repo's hooks (its quality gate). "
               "Fix what the hook reports; if the user wants it skipped, they run it themselves with `!`.")
@@ -213,6 +234,11 @@ def main():
     except ValueError:
         tokens = command.split()
 
+    try:
+        git_tokens = shlex.split(strip_comments(command))
+    except ValueError:
+        git_tokens = strip_comments(command).split()
+
     check_redirections(tokens)
 
     for segment in split_segments(tokens):
@@ -227,8 +253,10 @@ def main():
             check_dd(rest)
         elif name == "mkfs" or name.startswith("mkfs."):
             check_mkfs(rest)
-        elif name == "git":
-            check_git(rest)
+    for segment in split_segments(git_tokens):
+        args = strip_wrappers(segment)
+        if args and os.path.basename(args[0]) == "git":
+            check_git(args[1:])
 
     sys.exit(0)
 

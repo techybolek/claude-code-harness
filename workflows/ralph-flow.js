@@ -3,7 +3,7 @@ export const meta = {
   description: 'Ralph implement loop, workflow-native: sequential fresh-context iterations over a SPEC/ACTIVE task in a shared worktree, structured status instead of <ralph> markers',
   whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher runs review-flow-only with repoRoot = the worktree (/ralph:ship steps 5–7).',
   phases: [
-    { title: 'Implement', detail: 'loop-until-done; one fresh-context agent per iteration; structured item_done/all_done/blocked' },
+    { title: 'Implement', detail: 'loop-until-done; one fresh-context agent per iteration; structured item_done/all_done/blocked; all_done checked by check-done.sh; 2 iterations without progress = stalled' },
   ],
 }
 
@@ -94,11 +94,31 @@ Do NOT write .runs/*/ralph_progress.txt and do NOT invent timestamps — the orc
 ${historyBlock}`
 }
 
+const DONE_CHECK = {
+  type: 'object', required: ['done', 'problems'],
+  properties: { done: { type: 'boolean' }, problems: { type: 'array', items: { type: 'string' } } },
+}
+// An iteration's all_done is a claim; check-done.sh checks it on disk (SUMMARY.md,
+// clean tree, no unticked tasks.md item). The workflow sandbox has no shell, so a
+// small agent runs the script and relays its JSON.
+const checkDonePrompt = () => `Run this exact command in ONE Bash call, unchanged, and return the JSON it prints as your structured output, exactly as printed:
+
+~/.claude/scripts/ralph/check-done.sh '${worktreePath}' '${projectRoot}' '${taskDir}'
+
+The command exits 1 when the task is not done; that is a normal result, not an error. If it prints no JSON, return done false with the error output as the only problem.`
+
+// Two iterations in a row with no new commit (or no completed item) = stalled:
+// the loop is spending iterations without moving.
+const STALL_LIMIT = 2
+
 // ---------- Phase: Implement ----------
 phase('Implement')
 const history = []
 let outcome = 'max_iterations'
 let blockedReason = null
+let doneProblems = null
+let lastSha = null
+let noProgress = 0
 
 for (let i = 1; i <= maxIterations; i++) {
   let r = await agent(iterPrompt(i, history), { label: `iter ${i}`, phase: 'Implement', model, schema: ITER_REPORT })
@@ -112,20 +132,37 @@ for (let i = 1; i <= maxIterations; i++) {
   }
   if (!r) { outcome = 'agent_error'; break }
 
-  history.push({ iteration: i, status: r.status, summary: r.summary, commit_sha: r.commit_sha ?? null, items_completed: r.items_completed ?? [], friction: r.friction ?? [] })
+  const entry = { iteration: i, status: r.status, summary: r.summary, commit_sha: r.commit_sha ?? null, items_completed: r.items_completed ?? [], friction: r.friction ?? [] }
+  history.push(entry)
   log(`iter ${i}: ${r.status}${r.commit_sha ? ` @ ${r.commit_sha}` : ''} — ${(r.summary ?? '').slice(0, 140)}`)
 
-  if (r.status === 'all_done') { outcome = 'all_done'; break }
   if (r.status === 'blocked') { outcome = 'blocked'; blockedReason = r.blocked_reason || r.summary; break }
+
+  if (r.status === 'all_done') {
+    const c = await agent(checkDonePrompt(), { label: `iter ${i}: check done`, phase: 'Implement', model: 'haiku', schema: DONE_CHECK })
+    if (c?.done === true) { outcome = 'all_done'; doneProblems = null; break }
+    doneProblems = c?.problems?.length ? c.problems : ['check-done.sh gave no result']
+    // The next iteration sees this in its history and finishes the job.
+    entry.status = 'all_done REJECTED'
+    entry.summary = `claimed all_done, but check-done.sh found: ${doneProblems.join('; ')}. Original summary: ${r.summary}`
+    log(`iter ${i}: all_done rejected — ${doneProblems.join('; ')}`)
+  }
+
+  const sha = r.commit_sha && r.commit_sha.trim()
+  const moved = sha && sha !== lastSha && (r.items_completed ?? []).length > 0
+  if (sha) lastSha = sha
+  noProgress = moved ? 0 : noProgress + 1
+  if (noProgress >= STALL_LIMIT) { outcome = 'stalled'; log(`stalled: ${noProgress} iterations without a new commit and completed item`); break }
 }
 
 // ---------- Result ----------
 const next = {
-  all_done: `Verify ${worktreePath}/.runs/${taskDir}/SUMMARY.md exists and the worktree is clean, then run the review stage: ~/.claude/commands/ralph/ship.md Steps 5–7 (review-flow-only with repoRoot = ${worktreePath}).`,
+  all_done: `check-done.sh confirmed the task is finished. Run the review stage: ~/.claude/commands/ralph/ship.md Steps 5–7 (review-flow-only with repoRoot = ${worktreePath}).`,
   blocked: `Surface blockedReason to the user verbatim. After the human resolves it, re-run /ralph:ship <spec> — on-disk state (tasks.md checkboxes, commits) carries; no resume machinery needed.`,
   max_iterations: `Re-run /ralph:ship <spec> to continue — tasks.md checkboxes and commits carry the state.`,
+  stalled: `${STALL_LIMIT} iterations in a row produced no new commit or completed item${doneProblems ? ` (last done check: ${doneProblems.join('; ')})` : ''}. Read the iteration history, fix the cause (environment, spec, tasks.md), then re-run /ralph:ship <spec>.`,
   agent_error: `Iteration agent died twice in a row (likely API outage). Re-run /ralph:ship <spec> once the API is healthy.`,
 }[outcome]
 
 const friction = history.flatMap(h => h.friction.map(f => ({ ...f, source: `implement iter ${h.iteration}` })))
-return { outcome, iterations: history.length, blockedReason, history, friction, projectRoot, taskDir, worktreePath, next }
+return { outcome, iterations: history.length, blockedReason, doneProblems, history, friction, projectRoot, taskDir, worktreePath, next }

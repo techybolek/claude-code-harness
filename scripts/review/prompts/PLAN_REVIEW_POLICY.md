@@ -1,8 +1,8 @@
 # Plan-review policy — codex reviewer prompt + lenses
 
-Single source of truth for what the codex reviewers check in plan mode. The wrapper agents in
-`~/.claude/workflows/codex-panel-report.js` (`mode: 'plan'`) read it at runtime and paste it into
-codex's prompt, because codex cannot read `~/.claude`. The target is a research-findings + proposed-plan
+Single source of truth for what the codex reviewers check in plan mode. `scripts/review/run-panelist.py
+--policy plan` (run by `workflows/codex-panel-report.js` with `mode: 'plan'`) reads it at runtime and
+pastes it into codex's prompt, because codex cannot read `~/.claude`. The target is a research-findings + proposed-plan
 write-up, not a diff, and the root may not be a git repo. Launched by `/exec:review-plan`.
 
 ## Reviewer prompt

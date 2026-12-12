@@ -74,12 +74,13 @@ for the human; the implement loop carries them itself.
 `args: { "projectRoot": "<PROJECT_ROOT>", "taskDir": "<task>", "worktreePath": "<WORKTREE>", "maxIterations": 20 }`
 — a real JSON object, not a string. Wait for the notification. Branch on `outcome`:
 
-- **`all_done`** — guard: `<WORKTREE>/.runs/<task>/SUMMARY.md` exists and
-  `git -C <WORKTREE> status --porcelain` shows no uncommitted source changes
-  (untracked `.runs/` is fine). Either fails → treat as incomplete, report, STOP.
-  Otherwise continue.
+- **`all_done`** — the workflow already confirmed it with `check-done.sh`. Re-run
+  `~/.claude/scripts/ralph/check-done.sh "$WORKTREE" "$PROJECT_ROOT" <task>` as the gate
+  into review (the tree can change between the two): non-zero → report its `problems`, STOP.
 - **`blocked`** — report `blockedReason` verbatim plus what the human must do.
   STOP. After they resolve it: `/ralph:ship <SPEC_REL>` resumes.
+- **`stalled`** — iterations stopped producing commits; report `next` and the
+  iteration history; STOP. Re-run `/ralph:ship <SPEC_REL>` after fixing the cause.
 - **`max_iterations` / `agent_error`** — report the iteration history; STOP.
   Continue with `/ralph:ship <SPEC_REL>`.
 
