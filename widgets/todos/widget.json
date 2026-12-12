@@ -1,0 +1,15 @@
+{
+  "name": "todos",
+  "description": "Data: every conversation running in my workspace, read as it changes. Judge: for each conversation, one card with what it is doing, what is done, and what is waiting on me. Items: read-only. Put a card that is waiting on me at the top.",
+  "source": {
+    "kind": "command",
+    "run": "python3 /home/tromanow/.claude/skills/widget/widget.py conversations"
+  },
+  "model": "haiku",
+  "effort": "low",
+  "actions": [],
+  "refresh_seconds": 10,
+  "cwd": "/home/tromanow/.claude",
+  "layout": "cards",
+  "hotkey": "t"
+}

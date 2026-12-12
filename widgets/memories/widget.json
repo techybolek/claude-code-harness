@@ -1,0 +1,29 @@
+{
+  "name": "memories",
+  "description": "Data: each prompt I type in Main, read the way /agent reads Main's conversation. Judge: does this prompt state a rule or decision that every future conversation in this project should start with? If not, show nothing. Items: Keep writes the memory as one line to MEMORIES.md in this project. Dismiss removes the suggestion. Never write without my Keep.",
+  "source": {
+    "kind": "command",
+    "run": "python3 /home/tromanow/.claude/skills/widget/widget.py prompts"
+  },
+  "model": "haiku",
+  "effort": "low",
+  "actions": [
+    {
+      "key": "y",
+      "label": "Keep",
+      "type": "shell",
+      "template": "echo {memory} >> MEMORIES.md",
+      "dismiss": true
+    },
+    {
+      "key": "d",
+      "label": "Dismiss",
+      "type": "dismiss",
+      "template": ""
+    }
+  ],
+  "refresh_seconds": 10,
+  "cwd": "main",
+  "layout": "cards",
+  "hotkey": "m"
+}

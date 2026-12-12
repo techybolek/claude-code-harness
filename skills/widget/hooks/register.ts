@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 
-const CLI = '/home/tromanow/.claude/TMP/widget/widget.py'
+const CLI = '/home/tromanow/.claude/skills/widget/widget.py'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {

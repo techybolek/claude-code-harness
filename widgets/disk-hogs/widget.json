@@ -1,0 +1,21 @@
+{
+  "name": "disk-hogs",
+  "description": "Show the 10 biggest directories under ~/.claude using du, and judge which look safe to clean up. Use haiku.",
+  "source": {
+    "kind": "command",
+    "run": "du -h -d 2 ~/.claude 2>/dev/null | sort -rh | head -n 10"
+  },
+  "model": "haiku",
+  "effort": "low",
+  "actions": [
+    {
+      "key": "v",
+      "label": "Drill in",
+      "type": "shell",
+      "template": "du -h -d 1 {path} 2>/dev/null | sort -rh | head -n 10"
+    }
+  ],
+  "refresh_seconds": 0,
+  "cwd": "/home/tromanow/.claude",
+  "hotkey": "d"
+}

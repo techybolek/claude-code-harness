@@ -36,3 +36,12 @@ skills/.trash/
 !pi/
 !pi/**
 .playwright-cli/
+
+# /widget: settings and instructions are tracked; runtime state and gathered data stay local
+!widgets/
+!widgets/**
+widgets/**/.panes.json
+widgets/**/.dismissed.json
+widgets/**/.description
+widgets/**/sample.txt
+skills/widget/__pycache__/

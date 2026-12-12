@@ -1,0 +1,27 @@
+{
+  "name": "uncommitted-changes",
+  "description": "Uncommitted changes in the repo of the session beside it, or every repo below its folder",
+  "source": {
+    "kind": "script",
+    "run": "gather.sh"
+  },
+  "model": "haiku",
+  "effort": "low",
+  "actions": [
+    {
+      "key": "enter",
+      "label": "Ask Main to review",
+      "type": "main",
+      "template": "Look at the uncommitted change in {path} and tell me if it is ready to commit."
+    },
+    {
+      "key": "d",
+      "label": "Diff lines",
+      "type": "shell",
+      "template": "cd \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\" && p={path} && git -C \"$(dirname \"$p\")\" diff --numstat -- \"$(basename \"$p\")\""
+    }
+  ],
+  "refresh_seconds": 5,
+  "cwd": "main",
+  "hotkey": "u"
+}
