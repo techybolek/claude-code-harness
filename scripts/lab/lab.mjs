@@ -53,8 +53,9 @@ options (run, start):
   --tool NAME      what exists in the lab's claude (repeatable): a Claude tool name (Read, Bash, ...; none = no tools),
                    a plugin dir (--plugin-dir), a .claude dir (copied into the project copy), or NAME = the .claude dir
                    up from the cwd that has commands/NAME.md, or ~/.claude/skills/NAME when that is a plugin
-  --project DIR    project to copy (default: cwd). git ls-files when a repo, minus secrets/agent/expectation files.
+  --project DIR    project to copy (default: cwd). tracked + untracked-not-ignored files when a repo, minus secrets/agent/expectation files.
   --model M        model of the claude under test (e.g. haiku); driver and judge use Claude's default
+  --env K=V        env var for the claude under test (repeatable); {project} = the lab's project copy, {home} = its HOME
   --tester-model M model of the lab's driver and judge (default: Claude's default)
   --keep           (run) do not stop afterwards
   --no-agent       (start/run) do not launch claude; the pane under test is a plain shell
@@ -152,6 +153,7 @@ function parseOpts(argv) {
     if (a === "--tool") o.tools.push(argv[++i]);
     else if (a === "--project") o.project = argv[++i];
     else if (a === "--model") o.model = argv[++i];
+    else if (a === "--env") { const v = argv[++i] || ""; if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(v)) die(`--env ${v}: expected KEY=VALUE`, 2); o.env = [...(o.env || []), v]; }
     else if (a === "--keep") o.keep = true;
     else if (a === "--yes") o.yes = true;
     else if (a === "--older-than") o.olderThan = argv[++i];
@@ -210,9 +212,9 @@ function claudeHome(s) {
     projects: { [s.project]: { hasTrustDialogAccepted: true } } }));
 }
 function copyProject(project, dest) {
-  const g = run("git", ["-C", project, "ls-files", "-z"]);
+  const g = run("git", ["-C", project, "ls-files", "-z", "--cached", "--others", "--exclude-standard"]); // untracked work is what you test; ignored files stay out
   let files, mode;
-  if (g.status === 0) { files = g.stdout.split("\0").filter(Boolean); mode = "git ls-files"; }
+  if (g.status === 0) { files = g.stdout.split("\0").filter(Boolean); mode = "git ls-files + untracked, not ignored"; }
   else { // not a repo: no tracked-file list exists; copy everything except deny-list
     files = []; mode = "NOT a git repo: all files minus deny-list";
     const walk = (d) => { for (const e of fs.readdirSync(path.join(project, d), { withFileTypes: true })) {
@@ -280,7 +282,8 @@ async function start(argv) {
     const args = ["--strict-mcp-config", "--setting-sources", "user,project", "--tools", builtin.join(","),
       ...plugins.flatMap((p) => ["--plugin-dir", p]), ...(o.model ? ["--model", o.model] : [])];
     const q = (a) => `'${a.replace(/'/g, "'\\''")}'`;
-    herdr(s, ["pane", "run", s.agentPane, `cd ${q(s.project)} && claude ${args.map(q).join(" ")}`]);
+    const env = (o.env || []).map((kv) => q(kv.replaceAll("{project}", s.project).replaceAll("{home}", s.home)));
+    herdr(s, ["pane", "run", s.agentPane, `cd ${q(s.project)} && ${env.length ? "env " + env.join(" ") + " " : ""}claude ${args.map(q).join(" ")}`]);
     const w = herdr(s, ["pane", "wait-output", s.agentPane, "--regex", "(?i)(for shortcuts|\\? for|claude code|❯)", "--timeout", "30000"]);
     if (!w.ok) err("lab: warning: claude prompt not seen within 30s");
     s.agentArgs = args;

@@ -13,6 +13,7 @@ A run makes model calls and writes a report into `./lab-reports/`. Show the user
 ## Commands (shell: `node ~/.claude/scripts/lab/lab.mjs`; in Claude Code: `/lab`)
 - `lab doctor` — read-only check of herdr, its CLI, claude, login. Run it first.
 - `lab run "<scenario>" --tool NAME --project <repo> [--model haiku]` — a file of `## ` sections, a `.json`, or a sentence.
+  - `--env KEY=VALUE` (repeatable) sets an env var for the claude under test; `{project}` = the lab's project copy. A plugin that keeps data under ~/.claude needs this to see it (e.g. widget: `--env WIDGET_PROJECT={project}`, scenarios in `skills/widget/lab-scenarios.md`).
   - Steps given: the driver follows them, one check per sentence.
   - Only "try out /x": the driver explores (command list, `--help`, normal use, then edge cases).
 - `lab stop <id>|--all|--stale`, `lab list`, `lab report <id>`, `lab --help`.

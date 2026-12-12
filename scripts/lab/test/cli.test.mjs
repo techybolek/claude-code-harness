@@ -67,3 +67,11 @@ test("refuses to copy a user-level .claude (one holding .credentials.json)", () 
   assert.equal(r.status, 2); assert.match(r.stderr, /refusing to copy/);
   assert.deepEqual(labIds(), before);
 });
+
+test("--env without KEY=VALUE stops before anything starts", () => {
+  const before = labIds();
+  const r = lab(["start", "--env", "nokey"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /expected KEY=VALUE/);
+  assert.deepEqual(labIds(), before);
+});
