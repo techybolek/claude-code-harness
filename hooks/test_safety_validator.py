@@ -26,6 +26,11 @@ CASES = [
     (True,  "Bash", "mkfs.ext4 /dev/sdb1"),
     (True,  "Bash", "echo x > /dev/sda"),
     (True,  "Bash", ":(){ :|:& };:"),
+    (True,  "Bash", "git commit --no-verify -m wip"),
+    (True,  "Bash", "git commit -nm wip"),
+    (True,  "Bash", "git -C /repo commit -n -m x"),
+    (True,  "Bash", "git push --no-verify origin main"),
+    (True,  "Bash", "npm test && git commit --no-verify -am x"),
 
     # --- must be ALLOWED (regressions from the old hook) ------------------
     (False, "Bash", "rm -rf /home/tromanow/proj/node_modules"),
@@ -43,6 +48,11 @@ CASES = [
     (False, "Bash", "echo done > /dev/null"),
     (False, "Bash", "git log --oneline | head -5"),
     (False, "Bash", 'echo "unbalanced quote'),
+    (False, "Bash", "git commit -m 'skip --no-verify in docs'"),
+    (False, "Bash", "git commit -m 'note -n flag'"),
+    (False, "Bash", "git log -n 5"),
+    (False, "Bash", "grep -rn -- --no-verify ."),
+    (False, "Bash", "git -c core.x=y commit -am fix"),
 
     # --- non-Bash tools are no longer this hook's business ----------------
     (False, "Read",  "/home/tromanow/proj/.env"),

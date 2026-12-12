@@ -19,6 +19,8 @@ Blocked:
     - dd / redirection writing to a block device (/dev/sda, /dev/nvme0n1, ...)
     - mkfs invoked on a block device
     - The classic fork bomb
+    - git commit/push/merge with --no-verify (commit -n): skips the repo's own
+      hooks, which are its quality gate. The person can still run it via `!`.
 
 Not in scope:
     Secret-file access is deliberately not gated here. The previous marker-based
@@ -173,6 +175,25 @@ def check_redirections(tokens):
             block(f"overwrite block device {target}")
 
 
+GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+
+
+def check_git(args):
+    """Block git commit/push/merge that skips the repo's hooks."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in GIT_OPTS_WITH_VALUE else 1
+    if i >= len(args):
+        return
+    sub, rest = args[i], args[i + 1:]
+    if sub not in ("commit", "push", "merge", "cherry-pick", "revert", "am", "rebase"):
+        return
+    if "--no-verify" in rest or (sub == "commit" and any(
+            re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", t) for t in rest)):
+        block("git --no-verify skips the repo's hooks (its quality gate). "
+              "Fix what the hook reports; if the user wants it skipped, they run it themselves with `!`.")
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -206,6 +227,8 @@ def main():
             check_dd(rest)
         elif name == "mkfs" or name.startswith("mkfs."):
             check_mkfs(rest)
+        elif name == "git":
+            check_git(rest)
 
     sys.exit(0)
 

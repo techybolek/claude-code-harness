@@ -6,11 +6,15 @@
   "includeCoAuthoredBy": false,
   "permissions": {
     "deny": [
-      "Bash(ssh *root@*)"
+      "Bash(ssh *root@*)",
+      "mcp__claude-in-chrome"
     ],
     "ask": [
       "Edit(**/tp-deploy-boxes/scripts/**)",
-      "Edit(**/infra/hosts.json)"
+      "Edit(**/infra/hosts.json)",
+      "Edit(~/.claude/workflows/**)",
+      "Edit(~/.claude/commands/**)",
+      "Edit(~/.claude/skills/**)"
     ],
     "defaultMode": "auto"
   },
