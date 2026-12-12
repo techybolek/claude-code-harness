@@ -170,7 +170,7 @@ For features with a hard cross-app constraint (portal isolation here), run-flow'
 ### Open items
 
 - [ ] Visually confirm the empty ACTION column on the public portal build of ralph/0002 (2-min check).
-- [ ] Decide the hybrid experiment: ralph implement → `review-flow-only` verify, scored against run-flow end-to-end.
+- [x] Decide the hybrid experiment: ralph implement → `review-flow-only` verify, scored against run-flow end-to-end. (closed by steward 2026-12-12: decided by ADR-0002 — /ralph:ship is the hybrid, run-flow archived)
 - [ ] Both harnesses: require a committed real-DB write-transaction test (or persisted RV artifact) for audit-critical features.
 - [ ] `ralph.sh`: pin model explicitly (DONE 2026-07-28: `RALPH_MODEL`, default `claude-sonnet-5`, passed via `--model`); timestamp iter logs; one retry on transient API death (defects 4, 5 still open). Also added 2026-07-28: Hard Invariants section in `strategic-plan.md` + binding rule in `AGENT_PROMPT.md` (re-verify invariants after self-initiated fixes).
-- [ ] Run-flow cost lever: 83M sonnet cache-read tokens ($24.90) — consider narrower per-task file briefs or fewer/larger implementer tasks to cut re-reading.
+- [x] Run-flow cost lever: 83M sonnet cache-read tokens ($24.90) — consider narrower per-task file briefs or fewer/larger implementer tasks to cut re-reading. (closed by steward 2026-12-12: moot — run-flow archived 2026-09-18, not run this window)

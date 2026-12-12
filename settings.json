@@ -26,6 +26,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=/home/tromanow/PROJECTS/CZUB/.claude/hooks/sync-main.sh; [ -f \"$f\" ] && bash \"$f\" || true",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "Stop": [
@@ -45,6 +55,15 @@
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
             "timeout": 60
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/speak.sh",
+            "timeout": 10
           }
         ]
       }
@@ -71,6 +90,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "^(startup|resume|clear)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=/home/tromanow/PROJECTS/CZUB/.claude/hooks/sync-main.sh; [ -f \"$f\" ] && bash \"$f\" || true",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -80,6 +109,15 @@
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
             "timeout": 60
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/speak.sh stop",
+            "timeout": 5
           }
         ]
       }
@@ -126,7 +164,7 @@
   "enabledPlugins": {
     "typescript-lsp@claude-plugins-official": false,
     "skill-creator@claude-plugins-official": false,
-    "runpod@runpod": true
+    "runpod@runpod": false
   },
   "extraKnownMarketplaces": {
     "runpod": {
@@ -141,5 +179,21 @@
   "theme": "dark",
   "editorMode": "vim",
   "switchModelsOnFlag": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "skillOverrides": {
+    "here-now": "off",
+    "aws-ops": "off",
+    "azure-ops": "off",
+    "gcp-ops": "off",
+    "qdrant-ops": "off",
+    "harden": "off",
+    "explain-diff": "off",
+    "explore": "off",
+    "spec:advanced-discovery": "off",
+    "spec:critique": "off",
+    "spec:tech-refine": "off",
+    "spec:bug-report": "off",
+    "exec:panel-report": "off",
+    "ralph:continue-dev": "off"
+  }
 }
