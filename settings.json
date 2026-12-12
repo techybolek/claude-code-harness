@@ -194,6 +194,8 @@
     "spec:tech-refine": "off",
     "spec:bug-report": "off",
     "exec:panel-report": "off",
-    "ralph:continue-dev": "off"
+    "ralph:continue-dev": "off",
+    "exec:implement": "off",
+    "discovery-flow": "off"
   }
 }

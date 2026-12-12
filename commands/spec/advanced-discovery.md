@@ -1,7 +1,7 @@
 ---
 harness: claude
 description: Start or resume the Discovery-to-PRD pipeline
-argument-hint: [--description "<text>"] [--resume <phase>] [--project <name>]
+argument-hint: '[--description "<text>"] [--resume <phase>] [--project <name>]'
 ---
 
 Run the Discovery Pipeline to transform ideas into Product Requirements Documents.
