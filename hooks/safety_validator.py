@@ -199,20 +199,97 @@ def strip_comments(command):
     return "\n".join(out)
 
 
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+
+
+def strip_heredoc_bodies(command):
+    """Drop heredoc bodies: their text is data, not commands."""
+    out, delim = [], None
+    for line in command.split("\n"):
+        if delim:
+            if line.strip() == delim:
+                delim = None
+            continue
+        out.append(line)
+        m = HEREDOC.search(line)
+        if m:
+            delim = m.group(2)
+    return "\n".join(out)
+
+
+SHELL_KEYWORDS = {"if", "then", "do", "else", "elif", "while", "until", "!", "{"}
+GIT_HOOK_SUBCOMMANDS = {"commit", "push", "merge", "pull", "cherry-pick", "revert", "am", "rebase"}
+# Options whose value is the next token, so the value is never read as a flag.
+GIT_VALUE_OPTS = {"-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template",
+                  "--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup", "--trailer"}
+SHORT_REQUIRED_VALUE = set("mFCct")  # in a cluster like -am, the rest (or the next token) is the value
+SHORT_OPTIONAL_VALUE = set("uS")     # value only when attached (-uno), never the next token
+
+
+def block_no_verify():
+    block("git --no-verify skips the repo's hooks (its quality gate). "
+          "Fix what the hook reports; if the user wants it skipped, they run it themselves with `!`.")
+
+
 def check_git(args):
-    """Block git commit/push/merge that skips the repo's hooks."""
+    """Block git commands that skip the repo's hooks (--no-verify, or -n for commit/am)."""
     i = 0
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in GIT_OPTS_WITH_VALUE else 1
-    if i >= len(args):
+    if i >= len(args) or args[i] not in GIT_HOOK_SUBCOMMANDS:
         return
     sub, rest = args[i], args[i + 1:]
-    if sub not in ("commit", "push", "merge", "cherry-pick", "revert", "am", "rebase"):
-        return
-    if "--no-verify" in rest or (sub in ("commit", "am") and any(
-            re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", t) for t in rest)):
-        block("git --no-verify skips the repo's hooks (its quality gate). "
-              "Fix what the hook reports; if the user wants it skipped, they run it themselves with `!`.")
+    i = 0
+    while i < len(rest):
+        t = rest[i]
+        if t == "--" or set(t) <= set("<>"):
+            return  # pathspecs or a redirection follow
+        if t == "--no-verify":
+            block_no_verify()
+        if t in GIT_VALUE_OPTS:
+            i += 2
+            continue
+        if sub in ("commit", "am") and re.fullmatch(r"-[A-Za-z0-9]+", t):
+            for k, ch in enumerate(t[1:], start=1):
+                if ch == "n":
+                    block_no_verify()
+                if ch in SHORT_REQUIRED_VALUE:
+                    if k == len(t) - 1:
+                        i += 1  # value is the next token
+                    break
+                if ch in SHORT_OPTIONAL_VALUE:
+                    break
+        i += 1
+
+
+SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")"}
+
+
+def check_git_command(command, depth=0):
+    """Find every git invocation, however commands are chained, and check it."""
+    text = strip_comments(strip_heredoc_bodies(command)).replace("\n", " ; ")
+    try:
+        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = text.split()
+    segment = []
+    for token in tokens + [";"]:
+        if token not in SEPARATORS:
+            segment.append(token)
+            continue
+        args = segment
+        while args and args[0] in SHELL_KEYWORDS:
+            args = args[1:]
+        args = strip_wrappers(args)
+        if args:
+            name = os.path.basename(args[0])
+            if name == "git":
+                check_git(args[1:])
+            elif name in ("bash", "sh", "zsh") and "-c" in args[:-1] and depth < 2:
+                check_git_command(args[args.index("-c") + 1], depth + 1)
+        segment = []
 
 
 def main():
@@ -234,11 +311,6 @@ def main():
     except ValueError:
         tokens = command.split()
 
-    try:
-        git_tokens = shlex.split(strip_comments(command))
-    except ValueError:
-        git_tokens = strip_comments(command).split()
-
     check_redirections(tokens)
 
     for segment in split_segments(tokens):
@@ -253,10 +325,7 @@ def main():
             check_dd(rest)
         elif name == "mkfs" or name.startswith("mkfs."):
             check_mkfs(rest)
-    for segment in split_segments(git_tokens):
-        args = strip_wrappers(segment)
-        if args and os.path.basename(args[0]) == "git":
-            check_git(args[1:])
+    check_git_command(command)
 
     sys.exit(0)
 

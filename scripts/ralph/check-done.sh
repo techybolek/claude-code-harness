@@ -19,9 +19,11 @@ TASKS="$ROOT/SPEC/ACTIVE/$TASK/tasks.md"
 if [ ! -f "$TASKS" ]; then
   problems+=("missing $TASKS")
 else
-  open=$(grep -cE '^\s*([-*]|[0-9]+[.)]) \[ \]' "$TASKS")
+  # Any "[ ]" checkbox on a list line (-, *, +, 1., 1), with or without a space) or a table row.
+  # Deliberately deferred items are marked "[-]" and do not count.
+  open=$(grep -cE '^\s*(([-*+]|[0-9]+[.)])\s*\[ \]|\|.*\[ \])' "$TASKS")
   [ "$open" -eq 0 ] || problems+=("$open unticked item(s) in tasks.md")
-  grep -qE '^\s*([-*]|[0-9]+[.)]) \[[xX]\]' "$TASKS" || problems+=("tasks.md has no ticked items")
+  grep -qE '^\s*(([-*+]|[0-9]+[.)])\s*\[[xX]\]|\|.*\[[xX]\])' "$TASKS" || problems+=("tasks.md has no ticked items")
 fi
 
 python3 -c 'import json,sys; p=sys.argv[1:]; print(json.dumps({"done": not p, "problems": p}))' "${problems[@]}"

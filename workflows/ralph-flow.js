@@ -88,7 +88,7 @@ Do NOT write .runs/*/ralph_progress.txt and do NOT invent timestamps — the orc
 - Your session dies the moment your final turn ends: background Bash tasks are killed mid-run, and ScheduleWakeup / task notifications will NEVER re-invoke you. Never end your turn while anything you started is still running.
 - Run ALL verification in the FOREGROUND. Chunk long gates into sequential foreground commands, each under the 10-minute Bash timeout — e.g. a "suite green 5×" gate is five separate foreground runs checked one at a time, never one 20-minute background loop.
 - git commit completed work BEFORE starting any long verification run, so a crash cannot orphan it.
-- status "all_done" is valid ONLY after ${worktreePath}/.runs/${taskDir}/SUMMARY.md exists AND git status in the worktree shows no uncommitted source changes.
+- status "all_done" is valid ONLY after ${worktreePath}/.runs/${taskDir}/SUMMARY.md exists, git status in the worktree shows no uncommitted source changes, and tasks.md has no "[ ]" item left — the orchestrator checks all three with check-done.sh. An item you deliberately leave undone is marked "[-]" with the reason on the same line.
 - Before returning "blocked", attempt self-provisioning (restart the backend, start dev servers, use project skills). Only genuinely human-only steps (VPN connection, credentials) justify blocked — name the exact human action in blocked_reason.
 
 ${historyBlock}`
@@ -101,13 +101,14 @@ const DONE_CHECK = {
 // An iteration's all_done is a claim; check-done.sh checks it on disk (SUMMARY.md,
 // clean tree, no unticked tasks.md item). The workflow sandbox has no shell, so a
 // small agent runs the script and relays its JSON.
+const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 const checkDonePrompt = () => `Run this exact command in ONE Bash call, unchanged, and return the JSON it prints as your structured output, exactly as printed:
 
-~/.claude/scripts/ralph/check-done.sh '${worktreePath}' '${projectRoot}' '${taskDir}'
+~/.claude/scripts/ralph/check-done.sh ${shq(worktreePath)} ${shq(projectRoot)} ${shq(taskDir)}
 
 The command exits 1 when the task is not done; that is a normal result, not an error. If it prints no JSON, return done false with the error output as the only problem.`
 
-// Two iterations in a row with no new commit (or no completed item) = stalled:
+// Two iterations in a row with neither a new commit nor a completed item = stalled:
 // the loop is spending iterations without moving.
 const STALL_LIMIT = 2
 
@@ -139,7 +140,8 @@ for (let i = 1; i <= maxIterations; i++) {
   if (r.status === 'blocked') { outcome = 'blocked'; blockedReason = r.blocked_reason || r.summary; break }
 
   if (r.status === 'all_done') {
-    const c = await agent(checkDonePrompt(), { label: `iter ${i}: check done`, phase: 'Implement', model: 'haiku', schema: DONE_CHECK })
+    const check = () => agent(checkDonePrompt(), { label: `iter ${i}: check done`, phase: 'Implement', model: 'haiku', schema: DONE_CHECK })
+    const c = (await check()) ?? (await check()) // one retry: a dead checker must not cost a full iteration
     if (c?.done === true) { outcome = 'all_done'; doneProblems = null; break }
     doneProblems = c?.problems?.length ? c.problems : ['check-done.sh gave no result']
     // The next iteration sees this in its history and finishes the job.
@@ -149,10 +151,11 @@ for (let i = 1; i <= maxIterations; i++) {
   }
 
   const sha = r.commit_sha && r.commit_sha.trim()
-  const moved = sha && sha !== lastSha && (r.items_completed ?? []).length > 0
+  // Progress = a new commit OR a completed item (verification-only items may not commit).
+  const moved = (sha && sha !== lastSha) || (r.items_completed ?? []).length > 0
   if (sha) lastSha = sha
   noProgress = moved ? 0 : noProgress + 1
-  if (noProgress >= STALL_LIMIT) { outcome = 'stalled'; log(`stalled: ${noProgress} iterations without a new commit and completed item`); break }
+  if (noProgress >= STALL_LIMIT) { outcome = 'stalled'; log(`stalled: ${noProgress} iterations with neither a new commit nor a completed item`); break }
 }
 
 // ---------- Result ----------
@@ -160,7 +163,7 @@ const next = {
   all_done: `check-done.sh confirmed the task is finished. Run the review stage: ~/.claude/commands/ralph/ship.md Steps 5–7 (review-flow-only with repoRoot = ${worktreePath}).`,
   blocked: `Surface blockedReason to the user verbatim. After the human resolves it, re-run /ralph:ship <spec> — on-disk state (tasks.md checkboxes, commits) carries; no resume machinery needed.`,
   max_iterations: `Re-run /ralph:ship <spec> to continue — tasks.md checkboxes and commits carry the state.`,
-  stalled: `${STALL_LIMIT} iterations in a row produced no new commit or completed item${doneProblems ? ` (last done check: ${doneProblems.join('; ')})` : ''}. Read the iteration history, fix the cause (environment, spec, tasks.md), then re-run /ralph:ship <spec>.`,
+  stalled: `${STALL_LIMIT} iterations in a row produced neither a new commit nor a completed item${doneProblems ? ` (last done check: ${doneProblems.join('; ')})` : ''}. Read the iteration history, fix the cause (environment, spec, tasks.md), then re-run /ralph:ship <spec>.`,
   agent_error: `Iteration agent died twice in a row (likely API outage). Re-run /ralph:ship <spec> once the API is healthy.`,
 }[outcome]
 

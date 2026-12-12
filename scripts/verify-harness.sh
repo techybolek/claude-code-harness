@@ -121,6 +121,15 @@ else
     ok "safety_validator.py blocks dangerous commands (live test)"
 fi
 
+# --- 6b. unit checks: the safety validator's cases and the review report parser
+for t in hooks/test_safety_validator.py scripts/review/test_run_panelist.py; do
+    if python3 -B "$CLAUDE_DIR/$t" >/dev/null 2>&1; then
+        ok "$t passes"
+    else
+        fail "$t fails" "run: python3 $CLAUDE_DIR/$t"
+    fi
+done
+
 # --- 7. live smoke test: next-task-number.sh resolves the project root -------
 # The executable-bit check above cannot catch the real failure mode: the script
 # used to take the root from $(pwd), so it silently returned 0001 from any

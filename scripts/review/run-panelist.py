@@ -111,44 +111,60 @@ def compose(a):
     return prompt + "\n\nReport in the exact \"### Review\" format above."
 
 
+SECTIONS = ("verdict", "angles checked", "claims", "blocking", "plan deviations", "nits")
+# A section heading in any of the shapes reviewers use: **Blocking:**, **Blocking**:, **Blocking (2):**,
+# #### Blocking, Blocking: — but only for the known names, so a bold label inside a finding
+# (**Fix:**, **Scenario:**) stays part of that finding.
+HEADING = re.compile(r"^(?:#{1,6}[ \t]*)?\**[ \t]*(" + "|".join(SECTIONS) + r")[ \t]*(?:\([^)\n]*\))?[ \t]*\**[ \t]*(:)?[ \t]*\**[ \t]*(.*)$", re.I)
+MARKER = re.compile(r"^([ \t]*)(?:\d+[.)]|[-*+])[ \t]+(.*)$")
+
+
+def is_none(text):
+    """'None', 'None found.', '*None*', 'N/A' … — but not a real finding that starts with 'None of'."""
+    return bool(re.match(r"^\W*(none|n/?a)\b", text, re.I)) and not re.search(r"\S+:\d+", text) and len(text) < 120
+
+
 def items(body):
-    body = body.strip()
-    if not body or re.fullmatch(r"(?i)none\.?", body):
-        return []
-    found, cur = [], None
+    """Split a section into findings: a new one starts only at the first marker's indent;
+    deeper bullets and fenced code stay inside the finding they belong to."""
+    found, cur, base, fence = [], None, None, False
     for line in body.splitlines():
-        m = re.match(r"^\s*(?:\d+[.)]|[-*])\s+(.*)", line)
-        if m:
+        if line.strip().startswith("```"):
+            fence = not fence
+        m = None if fence else MARKER.match(line)
+        if m and (base is None or len(m.group(1).expandtabs()) <= base):
+            base = len(m.group(1).expandtabs()) if base is None else base
             if cur is not None:
                 found.append(cur.strip())
-            cur = m.group(1)
+            cur = m.group(2)
         elif line.strip():
             cur = (cur + " " if cur is not None else "") + line.strip()
     if cur is not None:
         found.append(cur.strip())
-    return [f for f in found if not re.fullmatch(r"(?i)none\.?", f)]
+    return [f for f in found if f and not is_none(f)]
 
 
 def parse(text):
     heads = list(re.finditer(r"^### Review[ \t]*$", text, re.M))  # the heading line, not the phrase in a finding
     if not heads:
         return None
-    text = text[heads[-1].start():]
-    v = re.search(r"\*\*VERDICT:\*\*\s*\**\s*(PASS|NEEDS_WORK)", text)
-    if not v:
-        return None
     sections, cur = {}, None
-    for line in text.splitlines()[1:]:
-        m = re.match(r"^\*\*([A-Za-z ]+):\*\*(.*)$", line.strip())
-        if m:
-            cur = m.group(1).strip().lower()
-            sections[cur] = m.group(2) + "\n"
+    for line in text[heads[-1].start():].splitlines()[1:]:
+        m = HEADING.match(line)
+        if m and (m.group(2) or line.lstrip().startswith("#")):
+            cur = m.group(1).lower()
+            sections[cur] = m.group(3) + "\n"
         elif cur:
             sections[cur] += line + "\n"
+    v = re.search(r"\b(PASS|NEEDS_WORK)\b", sections.get("verdict", ""))
+    if not v:
+        return None
     blocking = items(sections.get("blocking", ""))
     deviations = [d if d.startswith("PLAN-DEVIATION") else f"PLAN-DEVIATION: {d}"
                   for d in items(sections.get("plan deviations", ""))]
     verdict = v.group(1)
+    if verdict == "NEEDS_WORK" and not blocking and not deviations:
+        return None  # findings exist but none were read: report UNAVAILABLE, never a silent PASS
     if (blocking or deviations) and verdict == "PASS":
         # A listed finding outranks the stated verdict; deviations must reach the
         # adjudicator, which escalates them for a human ruling.

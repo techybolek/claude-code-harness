@@ -37,6 +37,12 @@ CASES = [
     (True,  "Bash", "git cherry-pick --no-verify abc"),
     (True,  "Bash", "git revert --no-verify abc"),
     (True,  "Bash", "git commit -m '#12 fix' --no-verify"),
+    (True,  "Bash", "cd /repo; git commit --no-verify -m x"),
+    (True,  "Bash", "git add .\ngit commit --no-verify -m x"),
+    (True,  "Bash", "if true; then git commit --no-verify -m x; fi"),
+    (True,  "Bash", "bash -c 'git commit --no-verify -m x'"),
+    (True,  "Bash", "git pull --no-verify"),
+    (True,  "Bash", "(cd /repo && git commit -anm x)"),
 
     # --- must be ALLOWED (regressions from the old hook) ------------------
     (False, "Bash", "rm -rf /home/tromanow/proj/node_modules"),
@@ -62,6 +68,13 @@ CASES = [
     (False, "Bash", "git commit -m x # --no-verify is disabled"),
     (False, "Bash", "git merge -n feature"),
     (False, "Bash", "git push -n origin main"),
+    (False, "Bash", "git commit -mrename"),
+    (False, "Bash", "git commit -am'done'"),
+    (False, "Bash", "git commit -uno -m x"),
+    (False, "Bash", "git commit -m x -Cmain"),
+    (False, "Bash", "git commit -m fix -m '-n'"),
+    (False, "Bash", "git commit -F - <<'EOF'\nsubject\n\n-n is fine\ngit commit --no-verify in docs\nEOF"),
+    (False, "Bash", "git commit --message -n"),
 
     # --- non-Bash tools are no longer this hook's business ----------------
     (False, "Read",  "/home/tromanow/proj/.env"),
