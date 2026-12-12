@@ -141,7 +141,7 @@ def summarize_workflows(session_dir):
                 started += 1
             elif r.get("type") == "result":
                 results += 1
-                if r.get("value") is None:
+                if r.get("result") is None:
                     nulls += 1
         out.append(f"- {j.parent.name}: agents started {started}, results {results}, null/died {nulls}")
     return out
