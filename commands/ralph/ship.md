@@ -26,7 +26,11 @@ never end a turn with a promise.
    → ask once whether to ship into `BASE_BRANCH` before continuing; the PR targets it.
 2. Spec:
    - `$ARGUMENTS` names an existing `.md` → that is the spec.
-   - Otherwise the newest spec by modification time:
+   - `$ARGUMENTS` is anything else (a description, an item from a list) → STOP: no spec
+     exists for it. Ask the user to run `/spec:refine` on it (or to approve you writing one
+     under `SPEC/FEATURE-REQUEST/`, every fact grep-verified), then `/ralph:ship <that .md>`.
+     Never fall back to the newest spec for a described feature.
+   - Empty `$ARGUMENTS` → the newest spec by modification time:
      `ls -t SPEC/FEATURE-REQUEST/*.md SPEC/BUG-REPORT/*.md SPEC/CHORE/*.md SPEC/TECHNICAL/*.md SPEC/REQUIREMENTS/*.md 2>/dev/null | head -1`
      None → STOP: "No spec found under SPEC/."
 3. **Resume check.** `SPEC_REL` = the spec path relative to `PROJECT_ROOT`.
@@ -70,7 +74,7 @@ for the human; the implement loop carries them itself.
 
 ## Step 4 — Implement
 
-**Workflow** tool: `scriptPath: ~/.claude/workflows/ralph-flow.js`,
+**Workflow** tool: `name: "ralph-flow"` (a `scriptPath` under `~/.claude/workflows/` is refused),
 `args: { "projectRoot": "<PROJECT_ROOT>", "taskDir": "<task>", "worktreePath": "<WORKTREE>", "maxIterations": 20 }`
 — a real JSON object, not a string. Wait for the notification. Branch on `outcome`:
 
@@ -104,7 +108,7 @@ would PASS on nothing).
 Path for the review: use the worktree copy of the spec when it exists there
 (tracked `SPEC/`), else the `PROJECT_ROOT` copy.
 
-**Workflow** tool: `scriptPath: ~/.claude/workflows/review-flow-only.js`,
+**Workflow** tool: `name: "review-flow-only"`,
 `args: { "specPath": "<abs spec>", "repoRoot": "<WORKTREE>", "baseRef": "<BASE_REF>", "validate": "off" }`.
 `repoRoot` is what lets the panel review the worktree from this session; never
 omit it. Wait for the notification.
@@ -124,7 +128,7 @@ output from the final `git status --porcelain` → STOP: the tip does not equal 
 Then stop dev servers the agents left running in the worktree (they serve a pre-fix build and hold ports):
 
 ```bash
-for p in $(pgrep -f 'ng serve|server_tp'); do [[ $(readlink /proc/$p/cwd) == "$WORKTREE"* ]] && kill $p; done
+for p in $(pgrep -f 'ng serve|server_tp|next dev|next-server|next start'); do [[ $p != $$ && $p != $PPID && $(readlink /proc/$p/cwd) == "$WORKTREE"* ]] && kill $p; done
 ```
 
 Then write the findings report (non-fatal if it fails):
