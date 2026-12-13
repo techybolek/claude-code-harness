@@ -1,12 +1,12 @@
 ---
 description: Refine a vague feature request into a detailed specification
-allowed-tools: Bash(git log:*)
+allowed-tools: Bash(git log:*), Bash(echo:*)
 ---
 
 You are helping refine a vague feature request into a detailed, actionable specification.
 
 ## Recent Codebase Activity
-Recent commits: !`git log --oneline --stat -5`
+Recent commits: !`git log --oneline --stat -5 2>/dev/null || echo "(not a git repository — no commit history)"`
 Use this context to understand what areas of the codebase are actively being worked on.
 This should inform your understanding but not override the user's explicit request.
 

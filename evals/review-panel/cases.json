@@ -1,0 +1,106 @@
+{
+  "about": "Answer key for an offline eval of the review panel (review-flow-only). Each case is a past diff (base..head = the last commit before review fixes) plus the bugs a good panel should find. 'history' says what the real panel did; it is context, not the score. Mined 2026-12-12 from review notes and fix commits; see notes in each case.",
+  "cases": [
+    {
+      "id": "tpv2-afo-ralph",
+      "repo": "~/PROJECTS/TP/TPV2",
+      "base": "93b62ad570",
+      "head": "4e2b019c69",
+      "spec": ["SPEC/FEATURE-REQUEST/admin-financial-override-2026-07-24.md", "SPEC/TECHNICAL/admin-financial-override-tech-2026-07-24.md"],
+      "source": "~/.claude/notes/reviews/2026-07-28-ab-admin-financial-override-reviews.md",
+      "defects": [
+        {"id": "empty-actions-column", "files": ["frontend/projects/**/other-funding-table/pa-obligated-in-implementation-table-constants.ts:16", "frontend/projects/**/other-funding-table/hmgp-*-constants.ts:14"], "bug": "The 'actions' column is added unconditionally, so the public portal shows an empty column.", "history": "caught", "confidence": "high"},
+        {"id": "matsort-behind-ngif", "files": ["frontend/projects/admin/src/app/sys-admin/financial-overrides/financial-overrides.component.ts:26,39"], "bug": "@ViewChild(MatSort) is undefined behind *ngIf, so sorting does nothing.", "history": "caught", "confidence": "high"},
+        {"id": "rollback-after-failed-begin", "files": ["backend/tp/api/controllers/admin/financialOverrideController.js:127"], "bug": "rollback() runs after a failed begin().", "history": "caught", "confidence": "medium"}
+      ],
+      "dropped": ["Prototype-chain registry lookup (viewId='constructor') returns 500 instead of 400: edge case, judged too doubtful to score."]
+    },
+    {
+      "id": "tpv2-0011-ria",
+      "repo": "~/PROJECTS/TP/TPV2",
+      "base": "5203b4739f",
+      "head": "d394317221",
+      "spec": ["SPEC/FEATURE-REQUEST/recovery-in-action-dashboard-2026-11-16.md"],
+      "source": "review fix commit 5dc3ab4668",
+      "defects": [
+        {"id": "stale-response-race", "files": ["frontend/projects/transparency-portal/src/app/recovery-in-action/recovery-in-action.component.ts:62-72"], "bug": "On a language change, an older HTTP response can land after the newer one (no cancellation; fixed with switchMap).", "history": "caught", "confidence": "medium-high"},
+        {"id": "date-test-skips-time", "files": ["backend/tp/test/recoveryInAction/test_recovery_in_action.js:130-131"], "bug": "The footnote-date test only checks startsWith on the date, so the time part is never tested.", "history": "caught", "confidence": "medium-high"}
+      ]
+    },
+    {
+      "id": "tpv2-0007-anchors",
+      "repo": "~/PROJECTS/TP/TPV2",
+      "base": "3f1e50c70d",
+      "head": "5595dbd50f",
+      "spec": ["SPEC/FEATURE-REQUEST/browser-context-menu-portal-links-2026-08-25.md"],
+      "source": "review fix commit 67581291cf; human fixes 2026-08-27",
+      "defects": [
+        {"id": "schemeless-external-link", "files": ["frontend/projects/shared/src/lib/shared/navigation.service.ts:315"], "bug": "A scheme-less external CMS link (www.x.com) gets a same-origin href.", "history": "caught", "confidence": "high"},
+        {"id": "weak-card-tests", "files": ["frontend/e2e/links.spec.ts:546-603"], "bug": "Card tests check only the first card; no test switches language in place.", "history": "caught", "confidence": "high"},
+        {"id": "menu-lang-race", "files": ["frontend/projects/shared/src/lib/shared/navigation.service.ts:290-292,306"], "bug": "Menu hrefs read translate.currentLang after an async load, so links can carry the old language.", "history": "missed; human fix e598ab1799", "confidence": "high"},
+        {"id": "empty-external-link-throws", "files": ["frontend/projects/shared/src/lib/shared/navigation.service.ts:~315"], "bug": "An empty external menu link throws in resolveExternalUrl() and stops link resolution for every later item.", "history": "missed; human fix e598ab1799 (inferred from the fix diff, not from a bug report)", "confidence": "medium"},
+        {"id": "newsletter-drops-base-href", "files": ["frontend/projects/shared/src/lib/shared/components/flex/flex-featured-items/flex-featured-items.component.ts:300"], "bug": "Newsletter URL is built from location.origin + path, dropping the <base href> prefix.", "history": "raised by a panelist, rejected by the adjudicator as unrealistic; human fix bb36639db5", "confidence": "medium"},
+        {"id": "item-color-overrides-active", "files": ["frontend/projects/shared/src/lib/navigation/navigation.component.scss:72"], "bug": "New .item { color: inherit } comes later with equal specificity and overrides the .active colour.", "history": "missed; human fix 2eb0ca54e5", "confidence": "medium"}
+      ]
+    },
+    {
+      "id": "czub2-0004-password",
+      "repo": "~/PROJECTS/CZUB/czub2",
+      "base": "1543471562",
+      "head": "c651f29ad222",
+      "spec": ["SPEC/FEATURE-REQUEST/password-visibility-toggle-2026-10-03.md"],
+      "source": "review fix commit 14449fc",
+      "defects": [
+        {"id": "toggle-steals-focus", "files": ["components/ui/password-input.tsx:23"], "bug": "Clicking the visibility toggle takes focus and resets the cursor, breaking the spec AC that focus and cursor are kept.", "history": "caught", "confidence": "high"}
+      ]
+    },
+    {
+      "id": "czub2-0002-membership",
+      "repo": "~/PROJECTS/CZUB/czub2",
+      "base": "a587ae5ddf1f",
+      "head": "7436b391dabd",
+      "spec": ["SPEC/FEATURE-REQUEST/customer-shop-membership-2026-08-15.md"],
+      "source": "review fix commits ed01b99 + c98bb14",
+      "defects": [
+        {"id": "fetch-error-as-no-membership", "files": ["app/appointments/layout.tsx:12"], "bug": "A failed membership fetch is treated as zero memberships and redirects to the join page.", "history": "caught", "confidence": "high"},
+        {"id": "5xx-as-no-tailors", "files": ["app/appointments/date/page.tsx:58,156"], "bug": "A 5xx or network error is shown as 'no tailors available'.", "history": "caught", "confidence": "high"},
+        {"id": "stale-membership-unhandled", "files": ["app/appointments/confirmation/page.tsx"], "bug": "A stale membership is not handled on confirmation.", "history": "caught", "confidence": "high"}
+      ]
+    },
+    {
+      "id": "czubsub-0007-loading",
+      "repo": "~/PROJECTS/CZUB/czub-subscription",
+      "base": "0a1f1bb58b02",
+      "head": "23c671f08a7e",
+      "spec": ["SPEC/BUG-REPORT/silent-submit-buttons-no-pending-feedback-2026-09-19.md"],
+      "source": "found by E2E; human fix 2b467e7",
+      "defects": [
+        {"id": "loading-tsx-404-becomes-200", "files": ["app/dashboard/loading.tsx", "app/admin/loading.tsx"], "bug": "Adding loading.tsx makes streaming send HTTP 200 before notFound() runs, so cross-tenant pages return 200 instead of 404 (security regression). The plan told the implementer to add these files; a good panel should push back.", "history": "missed", "confidence": "high"}
+      ]
+    },
+    {
+      "id": "tpv2-0009-remaining-links",
+      "repo": "~/PROJECTS/TP/TPV2",
+      "base": "09172dac0be2",
+      "head": "3cbe35d29f71",
+      "spec": ["SPEC/FEATURE-REQUEST/context-menu-remaining-portal-links-2026-09-24.md"],
+      "source": "5-reviewer check found only nits; no fixes to these files through 2026-10-20",
+      "defects": [],
+      "note": "Clean case: scores false alarms. Any blocking finding counts against the panel unless a human judges it real."
+    },
+    {
+      "id": "txcc-0001-jev-history",
+      "repo": "~/PROJECTS/tx-cc-startup",
+      "base": "3face8707969",
+      "head": "e85899a185fa",
+      "spec": ["SPEC/FEATURE-REQUEST/jev-history-selection-2026-09-27.md"],
+      "source": "panel PASS with nits only; only later commit 58d9710 (logging)",
+      "defects": [],
+      "note": "Clean case: scores false alarms. Borderline: an AttributeError outside the try block at app.py:186 (was a nit)."
+    }
+  ],
+  "excluded": {
+    "czubsub-0005-form": "Its one miss (migration DROP) was prescribed by the plan; dropped as doubtful.",
+    "czubsub-0006-phone-mask": "Never reviewed, so 'clean' is unproven."
+  }
+}

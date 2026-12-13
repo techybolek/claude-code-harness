@@ -6,6 +6,25 @@ Rolling log of reviewer/panel evaluations and the harness changes they produced.
 
 ---
 
+## 2026-12-12 — Offline eval of the review panel: answer key and runner built, full run postponed
+
+**Trigger:** the MEGA.dev course (S02E05) on evals: a fixed set of cases, deterministic checks first, then an LLM judge.
+
+**Built:**
+- `evals/review-panel/cases.json`: 8 past diffs (6 with known bugs, 2 clean for false alarms), 16 known bugs. Ground truth comes from review-fix commits and later human fixes. Excluded as doubtful: the `__proto__` lookup (tpv2-afo), czubsub-0005 (its miss was prescribed by the plan) and czubsub-0006 (never reviewed).
+- `evals/review-panel/run-eval.py`: shared clone at `head`, 3 lens panelists via `run-panelist.py --base-ref base`, Sonnet judge matches findings to known bugs. Scope: the panel only, not the adjudicator. Output in `evals/review-panel/runs/` (gitignored).
+
+**Smoke test:** czub2-0004-password, codex: 3/3 panelists up (49–82 s), each flagged the focus bug, recall 1/1, 0 unmatched blocking.
+
+**Status:** full run postponed: codex tokens are low (24 codex runs for 8 cases).
+
+### Open items
+- [ ] When codex tokens are back: `python3 evals/review-panel/run-eval.py` from `~/.claude`; record recall per case and unmatched blocking findings here.
+- [ ] Check whether the panel raises the 4 human-fixed bugs in tpv2-0007-anchors and the loading.tsx 404 in czubsub-0007.
+- [ ] Decide whether to add pass^k (run each case 2–3 times) once one baseline exists.
+
+---
+
 ## 2026-11-28 — Self-improving harness: `/report-story` retro judged by a fresh agent, low-risk fixes auto-committed
 
 **Trigger:** "what is the best way to make my harness self-improving without my intervention: the session that did the work, or an independent one?" Reviewed the design session (`report-story-flow`, `7fac650a`) and the first run of `/report-story` (story 315751; session `9381009f`, continued as `7243b04a` after "move to background and exit").

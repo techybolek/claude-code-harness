@@ -43,3 +43,7 @@ widgets/**/.dismissed.json
 widgets/**/.description
 widgets/**/sample.txt
 skills/widget/__pycache__/
+!evals/
+!evals/**
+evals/*/runs/
+evals/**/__pycache__/
