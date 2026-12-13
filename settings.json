@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=/home/tromanow/PROJECTS/CZUB/.claude/hooks/sync-main.sh; [ -f \"$f\" ] && bash \"$f\" || true",
+            "command": "bash ~/.claude/hooks/sync-main.sh || true",
             "timeout": 30
           }
         ]
@@ -97,7 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=/home/tromanow/PROJECTS/CZUB/.claude/hooks/sync-main.sh; [ -f \"$f\" ] && bash \"$f\" || true",
+            "command": "bash ~/.claude/hooks/sync-main.sh || true",
             "timeout": 30
           }
         ]
@@ -119,6 +119,15 @@
             "type": "command",
             "command": "bash ~/.claude/hooks/speak.sh stop",
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/sync-main.sh || true",
+            "timeout": 30
           }
         ]
       }

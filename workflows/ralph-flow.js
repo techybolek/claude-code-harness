@@ -1,7 +1,7 @@
 export const meta = {
   name: 'ralph-flow',
   description: 'Ralph implement loop, workflow-native: sequential fresh-context iterations over a SPEC/ACTIVE task in a shared worktree, structured status instead of <ralph> markers',
-  whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher runs review-flow-only with repoRoot = the worktree (/ralph:ship steps 5–7).',
+  whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, docsRoot? (where SPEC/ACTIVE/<task> lives: the worktree when SPEC/ is tracked; default projectRoot), taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher runs review-flow-only with repoRoot = the worktree (/ralph:ship steps 5–7).',
   phases: [
     { title: 'Implement', detail: 'loop-until-done; one fresh-context agent per iteration; structured item_done/all_done/blocked; all_done checked by check-done.sh; 2 iterations without progress = stalled' },
   ],
@@ -20,6 +20,8 @@ const _args = typeof args === 'string' ? JSON.parse(args) : (args ?? {})
 const projectRoot = _args.projectRoot
 const taskDir = _args.taskDir
 const worktreePath = _args.worktreePath
+const docsRoot = _args.docsRoot || projectRoot
+const docsTracked = docsRoot === worktreePath
 const maxIterations = Number.isInteger(_args.maxIterations) && _args.maxIterations > 0 ? _args.maxIterations : 20
 // Full model ID always — aliases like 'opus' silently resolve to the session
 // model since CLI 2.1.219.
@@ -71,7 +73,9 @@ Read ~/.claude/scripts/ralph/prompts/AGENT_PROMPT.md IN FULL and follow it, with
 
 ## Paths
 - Working tree (the ONLY place you modify code): ${worktreePath} — branch ralph/${taskDir}. Your default cwd is NOT the worktree: cd there explicitly in every Bash call.
-- Task docs (SPEC/ is gitignored and exists only in the main checkout): ${projectRoot}/SPEC/ACTIVE/${taskDir}/{tasks,context}.md (plus plan.md if an older task has one; the source spec path is on the **Source spec:** line). Update tasks.md and context.md there per AGENT_PROMPT.
+- Task docs: ${docsRoot}/SPEC/ACTIVE/${taskDir}/{tasks,context}.md (plus plan.md if an older task has one; the source spec path is on the **Source spec:** line). Update tasks.md and context.md there per AGENT_PROMPT.${docsTracked
+    ? ' SPEC/ is tracked: these docs are part of the branch, so commit your tasks.md/context.md updates with your work, and save screenshots for the PR in that folder too.'
+    : ' SPEC/ is gitignored and exists only in the main checkout.'}
 - Modify nothing else under ${projectRoot}. Starting/restarting shared dev services (backend, ng serve, project skills like restart-backend) is allowed and encouraged when the environment is down.
 
 ## Output contract — replaces AGENT_PROMPT's OUTPUT MARKERS section
@@ -104,7 +108,7 @@ const DONE_CHECK = {
 const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 const checkDonePrompt = () => `Run this exact command in ONE Bash call, unchanged, and return the JSON it prints as your structured output, exactly as printed:
 
-~/.claude/scripts/ralph/check-done.sh ${shq(worktreePath)} ${shq(projectRoot)} ${shq(taskDir)}
+~/.claude/scripts/ralph/check-done.sh ${shq(worktreePath)} ${shq(docsRoot)} ${shq(taskDir)}
 
 The command exits 1 when the task is not done; that is a normal result, not an error. If it prints no JSON, return done false with the error output as the only problem.`
 
@@ -168,4 +172,4 @@ const next = {
 }[outcome]
 
 const friction = history.flatMap(h => h.friction.map(f => ({ ...f, source: `implement iter ${h.iteration}` })))
-return { outcome, iterations: history.length, blockedReason, doneProblems, history, friction, projectRoot, taskDir, worktreePath, next }
+return { outcome, iterations: history.length, blockedReason, doneProblems, history, friction, projectRoot, docsRoot, taskDir, worktreePath, next }

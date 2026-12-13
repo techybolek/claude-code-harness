@@ -34,13 +34,15 @@ never end a turn with a promise.
      `ls -t SPEC/FEATURE-REQUEST/*.md SPEC/BUG-REPORT/*.md SPEC/CHORE/*.md SPEC/TECHNICAL/*.md SPEC/REQUIREMENTS/*.md 2>/dev/null | head -1`
      None → STOP: "No spec found under SPEC/."
 3. **Resume check.** `SPEC_REL` = the spec path relative to `PROJECT_ROOT`.
-   `HIT=$(grep -l -F "$SPEC_REL" SPEC/ACTIVE/*/tasks.md SPEC/ARCHIVE/*/tasks.md SPEC/ACTIVE/*/plan.md SPEC/ARCHIVE/*/plan.md 2>/dev/null | head -1)`
+   Search the main checkout and every linked worktree (tracked-`SPEC/` tasks live only in their worktree until merged):
+   `HIT=$(for d in $(git worktree list --porcelain | sed -n 's/^worktree //p'); do grep -l -F "$SPEC_REL" "$d"/SPEC/ACTIVE/*/tasks.md "$d"/SPEC/ARCHIVE/*/tasks.md "$d"/SPEC/ACTIVE/*/plan.md "$d"/SPEC/ARCHIVE/*/plan.md 2>/dev/null; done | head -1)`
    — key on the output, not the exit code (an empty `SPEC/ARCHIVE` glob makes
    grep exit 2 even on a hit).
    - `HIT` under `SPEC/ARCHIVE/` → STOP: "`<spec>` already shipped as `<task-dir>`."
-   - `HIT` under `SPEC/ACTIVE/` → **resume**: `<task>` = its directory name; skip
-     Step 2 and continue at Step 3 (worktree setup is idempotent; tasks.md
-     checkboxes and commits carry the implement state).
+   - `HIT` under `SPEC/ACTIVE/` → **resume**: `<task>` = its directory name; set
+     `DOCS_ROOT` = the checkout the hit is in (Step 2 defines it); skip Step 2's
+     folder creation and continue at Step 3 (worktree setup is idempotent;
+     tasks.md checkboxes and commits carry the implement state).
    - No `HIT` → new ship. Never fall through to an older spec.
 4. Print one line: `Shipping: <SPEC_REL> (modified <mtime>) from <BASE_BRANCH>`,
    or `Resuming: <task> (<SPEC_REL>) from <BASE_BRANCH>`.
@@ -48,7 +50,17 @@ never end a turn with a promise.
 ## Step 2 — Task folder
 
 `NNNN=$(~/.claude/scripts/next-task-number.sh "$PROJECT_ROOT")`; `<task>` = `NNNN-<kebab name from the spec's filename, 2–4 words, date suffix dropped>`.
-Create `SPEC/ACTIVE/<task>/tasks.md` containing only:
+
+Where the task docs live (`DOCS_ROOT`) depends on whether `SPEC/` is tracked
+(`git ls-files SPEC | head -1` prints something):
+- **Tracked** → `DOCS_ROOT=$WORKTREE`. Run Step 3 first, then create the folder
+  there. Nothing is committed to the base branch and nothing is left in the main
+  checkout: a local-only commit on the base branch can never fast-forward once
+  the PR is squash-merged, and untracked task files in the main checkout block
+  the pull that brings the merged folder.
+- **Gitignored** → `DOCS_ROOT=$PROJECT_ROOT`; the docs live only there.
+
+Create `$DOCS_ROOT/SPEC/ACTIVE/<task>/tasks.md` containing only:
 
 ```
 # Tasks — <task>
@@ -60,10 +72,11 @@ No plan: the implementer reads the spec and writes the checklist itself. The
 resume check, the implement loop and the review stage all resolve the spec
 from that line.
 
-If `SPEC/` is tracked in this project (`git ls-files SPEC | head -1` prints
-something): `git add SPEC/ACTIVE/<task> "$SPEC_REL" && git commit -m "docs(spec): start <task>"`.
-The worktree branches from HEAD, so this puts the spec on the feature branch and
-keeps the later merge clean. Gitignored `SPEC/` → skip; the docs live only here.
+Tracked `SPEC/` only, all in the worktree: if the spec is not already committed
+on the base branch (`git ls-files --error-unmatch "$SPEC_REL"` fails in
+`PROJECT_ROOT`), copy it to `$WORKTREE/$SPEC_REL` and delete the main-checkout
+copy. Then
+`git -C "$WORKTREE" add SPEC/ACTIVE/<task> "$SPEC_REL" && git -C "$WORKTREE" commit -m "docs(spec): start <task>"`.
 
 ## Step 3 — Worktree
 
@@ -75,11 +88,11 @@ for the human; the implement loop carries them itself.
 ## Step 4 — Implement
 
 **Workflow** tool: `name: "ralph-flow"` (a `scriptPath` under `~/.claude/workflows/` is refused),
-`args: { "projectRoot": "<PROJECT_ROOT>", "taskDir": "<task>", "worktreePath": "<WORKTREE>", "maxIterations": 20 }`
+`args: { "projectRoot": "<PROJECT_ROOT>", "docsRoot": "<DOCS_ROOT>", "taskDir": "<task>", "worktreePath": "<WORKTREE>", "maxIterations": 20 }`
 — a real JSON object, not a string. Wait for the notification. Branch on `outcome`:
 
 - **`all_done`** — the workflow already confirmed it with `check-done.sh`. Re-run
-  `~/.claude/scripts/ralph/check-done.sh "$WORKTREE" "$PROJECT_ROOT" <task>` as the gate
+  `~/.claude/scripts/ralph/check-done.sh "$WORKTREE" "$DOCS_ROOT" <task>` as the gate
   into review (the tree can change between the two): non-zero → report its `problems`, STOP.
 - **`blocked`** — report `blockedReason` verbatim plus what the human must do.
   STOP. After they resolve it: `/ralph:ship <SPEC_REL>` resumes.
@@ -105,8 +118,8 @@ FRICTION_JSON
 (Ralph commits every iteration, so the uncommitted diff is empty and a panel
 would PASS on nothing).
 
-Path for the review: use the worktree copy of the spec when it exists there
-(tracked `SPEC/`), else the `PROJECT_ROOT` copy.
+Path for the review: `$WORKTREE/$SPEC_REL` when it exists there (tracked
+`SPEC/`), else the `PROJECT_ROOT` copy.
 
 **Workflow** tool: `name: "review-flow-only"`,
 `args: { "specPath": "<abs spec>", "repoRoot": "<WORKTREE>", "baseRef": "<BASE_REF>", "validate": "off" }`.
@@ -114,6 +127,14 @@ Path for the review: use the worktree copy of the spec when it exists there
 omit it. Wait for the notification.
 
 ## Step 6 — Commit the reviewed state
+
+First write the findings report (non-fatal if it fails). It goes before the
+commit so that, with tracked `SPEC/`, it is committed with the reviewed state:
+
+```bash
+printf 'REVIEW_VERDICT: %s' '<review result JSON verbatim>' | python3 ~/.claude/scripts/ralph/write-review-report.py \
+  "$DOCS_ROOT/SPEC/ACTIVE/<task>/review-findings.md" <task> ralph/<task> "$BASE_BRANCH" "$BASE_REF" "$(date '+%Y-%m-%d %H:%M:%S %Z')"
+```
 
 The panel judged the whole diff vs `BASE_REF`, tracked and untracked alike, so
 the branch tip must equal what it judged:
@@ -131,12 +152,6 @@ Then stop dev servers the agents left running in the worktree (they serve a pre-
 for p in $(pgrep -f 'ng serve|server_tp|next dev|next-server|next start'); do [[ $p != $$ && $p != $PPID && $(readlink /proc/$p/cwd) == "$WORKTREE"* ]] && kill $p; done
 ```
 
-Then write the findings report (non-fatal if it fails):
-
-```bash
-printf 'REVIEW_VERDICT: %s' '<review result JSON verbatim>' | python3 ~/.claude/scripts/ralph/write-review-report.py \
-  "$PROJECT_ROOT/SPEC/ACTIVE/<task>/review-findings.md" <task> ralph/<task> "$BASE_BRANCH" "$BASE_REF" "$(date '+%Y-%m-%d %H:%M:%S %Z')"
-```
 
 ## Step 7 — PR
 
@@ -148,11 +163,11 @@ re-test failed: report `retestIssues` verbatim.
 `HOOK=$PROJECT_ROOT/.claude/scripts/ralph-pr-hook.sh` (the project's own), else
 `~/.claude/scripts/ralph/pr-hooks/$(echo "$PROJECT_ROOT" | tr / -).sh` — neither executable → skip; the branch stays local (report says so).
 
-Before the hook, write `$PROJECT_ROOT/SPEC/ACTIVE/<task>/ship.html`, the change write-up a hook may use for tracker paperwork:
+Before the hook, write `ship.html`, the change write-up a hook may use for tracker paperwork, to `$PROJECT_ROOT/SPEC/ACTIVE/<task>/ship.html` (gitignored `SPEC/`) or `$WORKTREE/.runs/<task>/ship.html` (tracked `SPEC/`, so the reviewed tip stays clean):
 `<h3>Problem</h3><p>…</p><h3>Fix</h3><p>…</p><h3>Scope</h3><p>…</p>` (bug: `Root cause` instead of
 `Scope`), terse, file paths in `<code>`, from the spec, `git -C "$WORKTREE" diff --stat "$BASE_REF"` and the review report.
 
-`PR_URL=$("$HOOK" "$WORKTREE" ralph/<task> "$BASE_BRANCH" "<title>" "$PROJECT_ROOT/SPEC/ACTIVE/<task>/review-findings.md" "<abs spec>")`
+`PR_URL=$("$HOOK" "$WORKTREE" ralph/<task> "$BASE_BRANCH" "<title>" "$DOCS_ROOT/SPEC/ACTIVE/<task>/review-findings.md" "<abs spec>")`
 — `<title>`: a conventional-commit subject for the whole feature, from the spec's
 title (its first `#` heading — read only that line). The hook pushes, opens the PR into `BASE_BRANCH` (idempotent: an open PR
 is reported, not duplicated) and prints only its URL; a hook may also do project paperwork
@@ -172,10 +187,11 @@ hook's stderr; the commit stands and a resume re-runs this step.
 - Plan deviations — HUMAN RULING REQUIRED: <list or None>
 - Unresolved: <list or None>
 - Friction: <n> logged (<h> harness · <p> project) — ~/.claude/state/friction.jsonl
-- Findings report: SPEC/ACTIVE/<task>/review-findings.md
+- Findings report: <DOCS_ROOT>/SPEC/ACTIVE/<task>/review-findings.md
 - PR: <PR_URL, or "not opened — <reason>">
 - Next: review and merge the PR (no PR → inspect and merge `ralph/<task>` from the main checkout), then
-  `~/.claude/scripts/ralph/ralph.sh --cleanup` and `git mv SPEC/ACTIVE/<task> SPEC/ARCHIVE/`.
+  `~/.claude/scripts/ralph/ralph.sh --cleanup` and, on the updated base branch, `git mv SPEC/ACTIVE/<task> SPEC/ARCHIVE/`
+  (tracked `SPEC/`: the folder arrives with the merge; commit the move).
 ```
 
 Plan deviations non-empty → say plainly that the pipeline did not fix them by
@@ -191,6 +207,6 @@ say so and give the same re-run.
 - **Parallel ships** are safe at the git level (own worktree, own branch) but
   share dev-server ports and databases. Run two at once only when the project's
   CLAUDE.md defines per-worktree isolation for those; otherwise sequential.
-- The two commits this command makes (a resume skips the first) — `docs(spec)` on the base branch, `fix(review)`
-  on the feature branch — are the whole of its commits. The only push is the
+- The two commits this command makes (a resume skips the first) — `docs(spec)` (tracked `SPEC/` only) and
+  `fix(review)`, both on the feature branch — are the whole of its commits. Never commit to the base branch. The only push is the
   PR hook's push of `ralph/<task>`. Never merge.

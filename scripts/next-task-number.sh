@@ -40,12 +40,17 @@ PROJECT_ROOT="$(resolve_project_root "${1:-}")"
 # a surprising number.
 echo "next-task-number.sh: project root $PROJECT_ROOT" >&2
 
-ACTIVE_DIR="$PROJECT_ROOT/SPEC/ACTIVE"
-ARCHIVE_DIR="$PROJECT_ROOT/SPEC/ARCHIVE"
+# Every checkout: with a tracked SPEC/, a task's folder exists only in its Ralph
+# worktree until the PR merges, so scanning the main checkout alone would reuse
+# a number that an unmerged task already holds.
+roots=("$PROJECT_ROOT")
+while read -r wt; do
+    [[ -n "$wt" && "$wt" != "$PROJECT_ROOT" ]] && roots+=("$wt")
+done < <(git -C "$PROJECT_ROOT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 
 max_num=0
 
-for dir in "$ACTIVE_DIR" "$ARCHIVE_DIR"; do
+for dir in "${roots[@]/%//SPEC/ACTIVE}" "${roots[@]/%//SPEC/ARCHIVE}"; do
     if [[ -d "$dir" ]]; then
         for entry in "$dir"/*; do
             if [[ -d "$entry" ]]; then
