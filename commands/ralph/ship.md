@@ -190,8 +190,8 @@ hook's stderr; the commit stands and a resume re-runs this step.
 - Findings report: <DOCS_ROOT>/SPEC/ACTIVE/<task>/review-findings.md
 - PR: <PR_URL, or "not opened — <reason>">
 - Next: review and merge the PR (no PR → inspect and merge `ralph/<task>` from the main checkout), then
-  `~/.claude/scripts/ralph/ralph.sh --cleanup` and, on the updated base branch, `git mv SPEC/ACTIVE/<task> SPEC/ARCHIVE/`
-  (tracked `SPEC/`: the folder arrives with the merge; commit the move).
+  `~/.claude/scripts/ralph/cleanup-merged.sh <PROJECT_ROOT>`: for every merged ralph PR it removes the
+  worktree and branches and archives the task folder (commit + push with tracked `SPEC/`).
 ```
 
 Plan deviations non-empty → say plainly that the pipeline did not fix them by
