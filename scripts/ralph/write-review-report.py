@@ -50,10 +50,13 @@ def main():
     verdict = extract_verdict(sys.stdin.read())
     if verdict is None:
         return 1
+    # A Workflow task's output file wraps the verdict as {"summary", "logs", "result": {...}}.
+    if "status" not in verdict and isinstance(verdict.get("result"), dict):
+        verdict = verdict["result"]
 
     deviations = verdict.get("planDeviations") or []
     unresolved = verdict.get("unresolvedFindings") or []
-    rejected = verdict.get("triageRejected") or []
+    rejected = verdict.get("triageRejected") or verdict.get("rejected") or []
     nits = verdict.get("nits") or []
 
     out = [
