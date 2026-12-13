@@ -143,12 +143,17 @@ const CODEX_MODEL = 'gpt-6-sol'
 // kimi-k3 was comparable but ~4x the price.
 const FIREWORKS_LENS_MODEL = { correctness: 'glm-5p3', resilience: 'deepseek-v4p1-flash', tests: 'minimax-m3' }
 const FIREWORKS_REREVIEW_MODEL = 'glm-5p3'
-let reviewer = 'codex' // flips to 'fireworks' for the rest of the run on a codex outage
+// TEMPORARY (2026-12-12): codex credits exhausted, so the panel runs on Claude Code. Set back to 'codex' to revert.
+const CLAUDE_LENS_MODEL = { correctness: 'opus', resilience: 'sonnet', tests: 'sonnet' }
+const CLAUDE_REREVIEW_MODEL = 'opus'
+let reviewer = 'claude' // flips to 'fireworks' for the rest of the run on a reviewer outage
 
 const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 
 function panelistCommand(lens, round, notes) {
-  const model = reviewer === 'codex' ? CODEX_MODEL : (lens ? FIREWORKS_LENS_MODEL[lens] : FIREWORKS_REREVIEW_MODEL)
+  const model = reviewer === 'codex' ? CODEX_MODEL
+    : reviewer === 'claude' ? (lens ? CLAUDE_LENS_MODEL[lens] : CLAUDE_REREVIEW_MODEL)
+    : (lens ? FIREWORKS_LENS_MODEL[lens] : FIREWORKS_REREVIEW_MODEL)
   const argv = ['python3', '~/.claude/scripts/review/run-panelist.py', '--policy', 'code',
     '--repo', repoRoot ? shq(repoRoot) : '"$PWD"', '--plan', shq(planPath),
     ...(specPath ? ['--spec', shq(specPath)] : []),
@@ -328,7 +333,7 @@ if (validation !== 'FAIL') {
       let raw = await runPanel()
       let panel = raw.filter(p => p && p.verdict !== 'UNAVAILABLE')
       if (!panel.length && raw.some(p => p?.verdict === 'UNAVAILABLE')) {
-        log('codex unavailable — falling back to the Fireworks panel')
+        log(`${reviewer} unavailable — falling back to the Fireworks panel`)
         reviewer = 'fireworks'
         raw = await runPanel()
         panel = raw.filter(p => p && p.verdict !== 'UNAVAILABLE')
@@ -349,8 +354,8 @@ if (validation !== 'FAIL') {
     } else {
       const reReview = () => agent(panelistPrompt(null, round, reReviewNotes(appliedFixes, rejected, planDeviations, declined)), { label: `code review r${round}:${reviewer}`, model: 'haiku', phase: 'Code review', schema: CODEX_CODE_OUT })
       r = await reReview()
-      if (r?.verdict === 'UNAVAILABLE' && reviewer === 'codex') {
-        log(`codex unavailable at round ${round} — falling back to Fireworks`)
+      if (r?.verdict === 'UNAVAILABLE' && reviewer !== 'fireworks') {
+        log(`${reviewer} unavailable at round ${round} — falling back to Fireworks`)
         reviewer = 'fireworks'
         r = await reReview()
       }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one review panelist (codex, or a Fireworks model through pi) and print its findings as JSON.
+"""Run one review panelist (codex, Claude Code, or a Fireworks model through pi) and print its findings as JSON.
 
 Why a script: the reviewer prompt, the -C repo path and the parsing of the
 "### Review" report must be exact every time. A wrapper agent composing them by
@@ -8,7 +8,7 @@ hand could drop a finding or review the wrong repo (a false PASS).
 Usage:
   run-panelist.py --policy code|plan --repo DIR --plan FILE
                   [--lens KEY | --rereview N] [--spec FILE] [--plan-is-spec]
-                  [--base-ref REF] [--reviewer codex|fireworks] [--model M]
+                  [--base-ref REF] [--reviewer codex|claude|fireworks] [--model M]
   stdin (optional): {"notes": ["markdown block appended to the prompt", ...]}
 
 Output (stdout, one JSON object):
@@ -198,7 +198,7 @@ def main():
     ap.add_argument("--spec")
     ap.add_argument("--plan-is-spec", action="store_true")
     ap.add_argument("--base-ref")
-    ap.add_argument("--reviewer", choices=["codex", "fireworks"], default="codex")
+    ap.add_argument("--reviewer", choices=["codex", "claude", "fireworks"], default="codex")
     ap.add_argument("--model")
     ap.add_argument("--print-prompt", action="store_true", help="print the composed prompt and exit")
     a = ap.parse_args()
@@ -220,6 +220,15 @@ def main():
         p, err = run(argv, prompt)
         command = shlex.join(argv)
         text = open(out_file).read() if p and os.path.exists(out_file) else ""
+    elif a.reviewer == "claude":
+        # Read-only: dontAsk denies every tool call not allowed below; no user settings or hooks load.
+        ro_git = [f"Bash(git {c}:*)" for c in ("diff", "status", "log", "show")]
+        argv = ["claude", "-p", "--no-session-persistence", "--setting-sources", "", "--permission-mode", "dontAsk",
+                "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", *ro_git] + \
+               (["--model", a.model] if a.model else [])
+        p, err = run(argv, prompt, cwd=a.repo)
+        command = f"cd {shlex.quote(a.repo)} && " + shlex.join(argv)
+        text = p.stdout if p else ""
     else:
         if not a.model:
             sys.exit("--reviewer fireworks needs --model")
