@@ -13,7 +13,7 @@ const TMP = os.tmpdir();
 const PREFIX = "lab-";
 const REAL_HOME = os.homedir();
 // Only the login and herdr's own claude hook are taken from ~/.claude.
-const CLAUDE_CREDS = path.join(REAL_HOME, ".claude", ".credentials.json");
+const CLAUDE_CREDS = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(REAL_HOME, ".claude"), ".credentials.json"); // follows the running account
 const CLAUDE_HERDR_HOOK = path.join(REAL_HOME, ".claude", "hooks", "herdr-agent-state.sh");
 const isClaudeBuiltin = (n) => /^[A-Z][A-Za-z]+$/.test(n); // Claude tool names: Read, Bash, Edit, ...
 
