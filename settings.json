@@ -16,6 +16,9 @@
     "defaultMode": "auto"
   },
   "model": "opus",
+  "skillOverrides": {
+    "here-now": "off"
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -180,8 +183,5 @@
   "theme": "dark",
   "editorMode": "vim",
   "switchModelsOnFlag": true,
-  "agentPushNotifEnabled": true,
-  "skillOverrides": {
-    "here-now": "off"
-  }
+  "agentPushNotifEnabled": true
 }
