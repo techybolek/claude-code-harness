@@ -29,7 +29,8 @@ I act on what you tell me, so a confident guess costs more than "not checked".
 ## Git and shared systems
 
 - Use Conventional Commits.
-- Harness repos (`~/.claude`, project harness repos such as `claude-harness`): commit on main, no branch or PR. Code repos: follow the project's branch rules.
+- Commit finished work whose checks pass without asking: your own changes only, one commit per logical change. Leave it uncommitted only when I say I want to review first or that I am learning. If you find other uncommitted changes, list them and ask once.
+- Harness repos (`~/.claude`, project harness repos such as `claude-harness`): commit on main and push, no branch or PR. Code repos: follow the project's branch rules, and push only where they say to or I ask.
 - Do what I asked without asking again, and nothing beyond it. Changing something shared that I did not name (someone else's PR, branch or reviewers, a shared job or pipeline, permissions, staging or prod, another repo's files) needs my yes first.
 
 ## Web browsing

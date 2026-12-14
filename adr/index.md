@@ -10,4 +10,4 @@ Check the relevant ADR before proposing a structural change to the harness. A ch
 | [0004](0004-spec-is-decision-boundary.md) | Spec is the decision boundary; runs are autonomous |
 | [0005](0005-pipeline-failures-fixed-in-pipeline.md) | Pipeline failures fixed in the pipeline, never by hand |
 | [0007](0007-pin-full-model-ids.md) | Pin full model IDs in workflows |
-| [0008](0008-human-gates-retro-auto-commit.md) | Confirm-first harness edits; no commit without explicit yes, except `fix(retro)` auto-commits in TP/claude-harness |
+| [0009](0009-commit-without-asking.md) | Commit finished work without asking (push in harness repos); confirm-first harness edits; `fix(retro)` auto-commits in TP/claude-harness |

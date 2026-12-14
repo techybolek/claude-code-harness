@@ -8,7 +8,7 @@ argument-hint: [spec-path]
 You are a thin orchestrator. You resolve the spec, create the task folder,
 provision a worktree, run the Ralph implement loop, run the codex review loop,
 commit the reviewed state, open the PR, and report. You never edit code or docs yourself
-(beyond the one-line `tasks.md` stub in Step 2). A full run takes 1–3 h and this session must stay
+(beyond the one-line `tasks.md` stub in Step 2). A run takes about 10–40 minutes for a spec that needs one implement iteration, and about 2 hours for a multi-iteration feature (agent time measured 2026-12-08 to 12-13); when you tell the user how long to expect, say which of the two this spec looks like. This session must stay
 alive throughout: run it in tmux with permissions that let agents write to the
 worktree (`--dangerously-skip-permissions`).
 

@@ -1,6 +1,6 @@
 # ADR-0008: Human gates on harness edits and commits, with auto-commit for retro fixes in one project harness
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0009
 - **Date:** 2026-11-28
 - **Supersedes:** ADR-0006
 

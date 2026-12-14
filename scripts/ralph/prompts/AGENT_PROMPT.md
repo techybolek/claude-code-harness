@@ -18,7 +18,7 @@ Pick the next unchecked item(s) in `tasks.md`: one if it needs focus, a few rela
 - **Contradictions:** if invariants (or an invariant and another spec requirement) can't all hold, don't silently pick a side. Add a line starting `PLAN CONTRADICTION:` to `context.md` and `SUMMARY.md` naming both clauses, what forces the conflict, and your resolution. Choose the resolution that best keeps the invariants' intent. The review pipeline escalates these to a human.
 - **Tests:** write the test first where it's practical. Run only the tests the change can affect; the full suite runs exactly once per task, right before you finish. A failing test is a problem to fix, never a reason to stop.
 - **Runtime verification:** state-changing paths (DB writes) need a committed, repeatable real-DB test with cleanup, not a one-off check. For UI changes, drive each surface once per phase in a real browser (playwright-cli), check the console, and save a screenshot under `SPEC/ACTIVE/TASK_DIR/`.
-- **Kill every server or process you start** before the iteration ends.
+- **Kill every server or process you start** before the iteration ends: by the pid you saved when you started it (`$!`), or by its port (`kill $(lsof -ti :<port>)`). Never `pkill -f <pattern>`: the pattern also matches your own shell, whose command line contains it, so the Bash call dies (exit 144).
 - **Scope:** don't modify files outside the task, don't `git push`, don't archive the task.
 
 ## Finish the iteration

@@ -1,9 +1,9 @@
 ---
 harness: claude
-description: Self-improving harness — read recent real sessions, diagnose recurring harness problems with Fable 5.2, walk the user through proposed fixes, apply approved ones uncommitted
+description: Self-improving harness — read recent real sessions, diagnose recurring harness problems with Fable 5.2, walk the user through proposed fixes, apply and commit approved ones
 ---
 
-You run the harness steward. A workflow reads the user's sessions since the last run and proposes fixes; you walk the user through them one at a time and apply only what they approve. Never commit. Never edit files outside `~/.claude`. The spec is `~/.claude/SPEC/FEATURE-REQUEST/harness-steward-2026-11-15.md`.
+You run the harness steward. A workflow reads the user's sessions since the last run and proposes fixes; you walk the user through them one at a time and apply only what they approve. Never edit files outside `~/.claude`. The spec is `~/.claude/SPEC/FEATURE-REQUEST/harness-steward-2026-11-15.md`.
 
 ## Step 1 — Window and digests
 
@@ -11,12 +11,12 @@ You run the harness steward. A workflow reads the user's sessions since the last
 2. `SINCE` = `.lastRun` from `~/.claude/state/steward.json`; if the file is missing, 30 days before `RUN_START`.
 3. `DIGESTS=$(mktemp -d)`; run `python3 -I ~/.claude/scripts/steward/steward.py extract "$SINCE" "$DIGESTS"` and keep its JSON manifest.
 4. `sessions` is 0 → tell the user there is nothing to review, write `{"lastRun": "<RUN_START>"}` to `~/.claude/state/steward.json`, stop.
-5. Print one line: `Steward: <sessions> sessions since <SINCE>, <batches> reader batches.`
-6. `git -C ~/.claude status --porcelain` not empty → mention that approved changes will sit alongside the existing uncommitted changes.
+5. Print one line: `Steward: <sessions> sessions since <SINCE>, <batches> reader batches. Expect 5–15 minutes and up to about $15; most of both is the one diagnosis agent. Progress: /workflows.` (First run, 340 sessions: 13 minutes, $13.37.)
+6. `DIRTY=$(git -C ~/.claude status --porcelain)`; not empty → say that those files already have uncommitted changes and will be left out of this run's commit.
 
 ## Step 2 — Diagnose
 
-**Workflow** tool: `scriptPath: ~/.claude/workflows/harness-steward.js`, `args: { "batches": <manifest.batches>, "since": "<SINCE>", "harnessRoot": "/home/tromanow/.claude" }` as a real JSON object. Wait for the completion notification; never poll.
+**Workflow** tool: `name: "harness-steward"` (a `scriptPath` under `~/.claude/workflows/` is refused unless the session started in `~/.claude`), `args: { "batches": <manifest.batches>, "since": "<SINCE>", "harnessRoot": "/home/tromanow/.claude" }` as a real JSON object. Wait for the completion notification; never poll.
 
 - `status` FAILED → report the reason, do not update state, stop.
 - `deadBatches` not empty → say which batches were lost (their sessions were not reviewed).
@@ -46,7 +46,8 @@ Last, if `tuningLogClosures` is not empty, ask once whether to tick those items 
    - for each ledger verdict from this run: update that earlier line's tag in place (`kept`, `reverted`, `confounded`) when the user applied the revert or the verdict is final.
 2. Write `{"lastRun": "<RUN_START>"}` to `~/.claude/state/steward.json`.
 3. `rm -rf "$DIGESTS"`.
+4. If anything was applied, commit and push it (CLAUDE.md git rule): `git -C ~/.claude add` each file this run edited or created that git does not ignore, except files that were already in `DIRTY`; then `git -C ~/.claude commit -m "chore(steward): apply <n> approved proposals"` and `git -C ~/.claude push`. A file that was in `DIRTY` stays uncommitted; name it in the summary.
 
 ## Step 5 — Summary
 
-Three to six lines: sessions reviewed, proposals applied/adjusted/skipped, ledger verdicts, tuning-log items closed, approximate cost, and the files now changed (uncommitted) for the user to review.
+Three to six lines: sessions reviewed, proposals applied/adjusted/skipped, ledger verdicts, tuning-log items closed, approximate cost, the commit hash and whether it is pushed, and any file left uncommitted with the reason.
