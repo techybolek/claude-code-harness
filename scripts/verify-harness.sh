@@ -128,6 +128,11 @@ for t in hooks/test_safety_validator.py scripts/review/test_run_panelist.py; do
         fail "$t fails" "run: python3 $CLAUDE_DIR/$t"
     fi
 done
+if "$CLAUDE_DIR/scripts/ralph/test-ship.sh" >/dev/null 2>&1; then
+    ok "scripts/ralph/test-ship.sh passes (ship.py in throwaway repos)"
+else
+    fail "scripts/ralph/test-ship.sh fails" "run: $CLAUDE_DIR/scripts/ralph/test-ship.sh"
+fi
 
 # --- 7. live smoke test: next-task-number.sh resolves the project root -------
 # The executable-bit check above cannot catch the real failure mode: the script

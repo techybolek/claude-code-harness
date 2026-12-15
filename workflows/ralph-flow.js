@@ -1,7 +1,7 @@
 export const meta = {
   name: 'ralph-flow',
   description: 'Ralph implement loop: sequential fresh-context iterations over a SPEC/ACTIVE task in a shared worktree, each returning a structured status',
-  whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, docsRoot? (where SPEC/ACTIVE/<task> lives: the worktree when SPEC/ is tracked; default projectRoot), taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher runs review-flow-only with repoRoot = the worktree (/ralph:ship steps 5–7).',
+  whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, docsRoot? (where SPEC/ACTIVE/<task> lives: the worktree when SPEC/ is tracked; default projectRoot), taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher hands this result to scripts/ralph/ship.py implemented, which gates and prints the review-flow-only args.',
   phases: [
     { title: 'Implement', detail: 'loop-until-done; one fresh-context agent per iteration; structured item_done/all_done/blocked; all_done checked by check-done.sh; 2 iterations without progress = stalled' },
   ],
@@ -157,7 +157,7 @@ for (let i = 1; i <= maxIterations; i++) {
 
 // ---------- Result ----------
 const next = {
-  all_done: `check-done.sh confirmed the task is finished. Run the review stage: ~/.claude/commands/ralph/ship.md Steps 5–7 (review-flow-only with repoRoot = ${worktreePath}).`,
+  all_done: `check-done.sh confirmed the task is finished. Hand this result to ~/.claude/scripts/ralph/ship.py implemented <state>; it prints the review-flow-only args.`,
   blocked: `Surface blockedReason to the user verbatim. After the human resolves it, re-run /ralph:ship <spec> — on-disk state (tasks.md checkboxes, commits) carries; no resume machinery needed.`,
   max_iterations: `Re-run /ralph:ship <spec> to continue — tasks.md checkboxes and commits carry the state.`,
   stalled: `${STALL_LIMIT} iterations in a row produced neither a new commit nor a completed item${doneProblems ? ` (last done check: ${doneProblems.join('; ')})` : ''}. Read the iteration history, fix the cause (environment, spec, tasks.md), then re-run /ralph:ship <spec>.`,

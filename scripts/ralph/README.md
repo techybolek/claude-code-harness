@@ -34,10 +34,12 @@ same command.
 ## Components
 
 ```
-~/.claude/commands/ralph/ship.md        # the orchestrator (/ralph:ship)
+~/.claude/commands/ralph/ship.md        # the orchestrator (/ralph:ship): launches the workflows, follows ship.py
 ~/.claude/workflows/ralph-flow.js       # implement loop: one fresh agent per iteration
 ~/.claude/workflows/review-flow-only.js # review loop: lens panel → adjudicator → re-review
 ~/.claude/scripts/ralph/
+├── ship.py                 # everything fixed in a ship: prepare → implemented → reviewed → pr
+├── test-ship.sh            # runs ship.py end to end in throwaway repos
 ├── worktree-setup.sh       # worktree provisioning (usable standalone)
 ├── lib.sh                  # helpers sourced by worktree-setup.sh
 ├── check-done.sh           # checks an iteration's all_done claim on disk
@@ -54,10 +56,10 @@ same command.
 `<path-slug>` = project root path with `/` → `-`, e.g.
 `-home-tromanow-PROJECTS-TP-TPV2.sh`.
 
-PR hook (`/ralph:ship` step 7): the project's own `<project>/.claude/scripts/ralph-pr-hook.sh`,
+PR hook (run by `ship.py pr`): the project's own `<project>/.claude/scripts/ralph-pr-hook.sh`,
 else `pr-hooks/<path-slug>.sh` here. Project-specific paperwork belongs in the project's hook.
 
-`/ralph:ship` creates the task folder: `tasks.md` holding only the
+`ship.py prepare` creates the task folder: `tasks.md` holding only the
 `**Source spec:**` line — the first iteration writes the checklist.
 `~/.claude/scripts/next-task-number.sh` allocates NNNN across SPEC/ACTIVE +
 SPEC/ARCHIVE.
