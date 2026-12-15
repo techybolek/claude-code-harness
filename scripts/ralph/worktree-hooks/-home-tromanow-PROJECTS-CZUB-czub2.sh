@@ -1,6 +1,6 @@
 #!/bin/bash
 # Worktree local-state hook for ~/PROJECTS/CZUB/czub2.
-# Invoked by ralph.sh setup_worktree_local_state (or any harness) as:
+# Invoked by worktree-setup.sh as:
 #   <this-script> <project_root> <worktree_path>
 # Covers the gitignored runtime state a fresh checkout lacks. czub2 has no
 # skip-worktree files, so nothing is propagated generically.

@@ -52,8 +52,7 @@ const baseRef = typeof _args.baseRef === 'string' && _args.baseRef.trim() ? _arg
 // mechanism prescriptions — the adjudicator uses it to rule on PLAN_DEVIATION.
 const specPath = _args.planPath ? specArg : null
 // Repository under review: absolute path of the checkout the diff lives in. Absent
-// → the session cwd (the historical assumption: the launcher runs inside the repo,
-// as ralph-pipeline.sh does). Present → every prompt pins cwd there, so a ralph
+// → the session cwd (the launcher runs inside the repo). Present → every prompt pins cwd there, so a ralph
 // worktree can be reviewed from a session sitting in the main checkout (/ralph:ship).
 const repoRoot = typeof _args.repoRoot === 'string' && _args.repoRoot.trim() ? _args.repoRoot.trim() : null
 const cwdNote = repoRoot

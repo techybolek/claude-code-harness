@@ -1,6 +1,6 @@
 #!/bin/bash
 # Worktree local-state hook for ~/PROJECTS/TP/TPV2.
-# Invoked by ralph.sh setup_worktree_local_state (or any harness) as:
+# Invoked by worktree-setup.sh as:
 #   <this-script> <project_root> <worktree_path>
 # Gitignored runtime files a fresh checkout lacks. Skip-worktree files
 # (securityAdfsController.js) are propagated generically — not listed here.
@@ -51,16 +51,14 @@ else
     echo "WARN: no $ROOT/.playwright/cli.config.json to propagate" >&2
 fi
 
-# SPEC/ is untracked in this repo, so it never reaches a worktree — but
-# ralph-pipeline.sh's review stage reads the source spec via
-# <worktree>/SPEC/ACTIVE/<task>/tasks.md and exits 1 without it (no validate,
-# no panel, no fixer). Symlink, not copy: tasks.md checkbox and progress edits
-# belong to the one main checkout, and the agent already writes there via the
-# absolute path when the worktree lookup misses.
+# SPEC/ is untracked in this repo, so it never reaches a worktree. Link it so
+# agents working in the worktree find the spec and task docs at the usual
+# relative path. Symlink, not copy: tasks.md checkbox and progress edits
+# belong to the one main checkout.
 if [[ -d "$ROOT/SPEC" ]]; then
     ln -sfn "$ROOT/SPEC" "$WT/SPEC"
 else
-    echo "WARN: no $ROOT/SPEC to link — pipeline review stage will fail" >&2
+    echo "WARN: no $ROOT/SPEC to link" >&2
 fi
 
 # Guard: everything this hook placed must be ignored in the worktree,

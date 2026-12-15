@@ -3,8 +3,7 @@
 # worktree-setup.sh - Provision an isolated git worktree for a task
 # ==================================================================
 #
-# Extracted from ralph.sh so any harness (ralph.sh, ralph-pipeline.sh, or a
-# manual run) provisions worktrees the same way:
+# Called by /ralph:ship (or by hand) to provision a task's worktree:
 #   1. Create the worktree on branch ralph/<task-dir> (idempotent)
 #   2. Propagate machine-local state: skip-worktree files (generic) + a
 #      per-project hook for everything else (env files, secrets, auth state —
@@ -90,7 +89,7 @@ setup_worktree_local_state() {
 # Keep .runs/ out of git. The pipeline's own commit already excludes it by
 # pathspec (`git add -A -- ':!.runs'`), but the Ralph agent commits from inside
 # the worktree during iterations and those bypass that — 0007 shipped
-# .runs/<task>/SUMMARY.md and ralph_progress.txt into the feature branch as
+# .runs/<task>/SUMMARY.md and a progress log into the feature branch as
 # "chore(ralph): ..." commits, polluting both the history and the review diff.
 # The exclusion goes in info/exclude, which is shared by every worktree of the
 # clone, rather than .gitignore: run artifacts are harness scaffolding, not a
@@ -110,8 +109,7 @@ ensure_runs_excluded() {
 # Post-provision health check — fresh worktrees have repeatedly started broken
 # (0001: `Cannot find module 'chai'` ×4 because mocha ran before npm ci; 0002
 # session 1 had to rediscover `npm ci --legacy-peer-deps`). Findings go to
-# stderr for the human AND to .runs/worktree-health.txt so the agent prompt can
-# carry them (ralph.sh includes the file when non-empty).
+# stderr for the human AND to .runs/worktree-health.txt.
 health_check() {
     local report="$WORKTREE_PATH/.runs/worktree-health.txt"
     mkdir -p "$WORKTREE_PATH/.runs"

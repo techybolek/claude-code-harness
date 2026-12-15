@@ -1,6 +1,6 @@
 export const meta = {
   name: 'ralph-flow',
-  description: 'Ralph implement loop, workflow-native: sequential fresh-context iterations over a SPEC/ACTIVE task in a shared worktree, structured status instead of <ralph> markers',
+  description: 'Ralph implement loop: sequential fresh-context iterations over a SPEC/ACTIVE task in a shared worktree, each returning a structured status',
   whenToUse: 'Launched by /ralph:ship. Args: { projectRoot, docsRoot? (where SPEC/ACTIVE/<task> lives: the worktree when SPEC/ is tracked; default projectRoot), taskDir, worktreePath, maxIterations?, model? }. Review stage stays outside: on all_done the launcher runs review-flow-only with repoRoot = the worktree (/ralph:ship steps 5–7).',
   phases: [
     { title: 'Implement', detail: 'loop-until-done; one fresh-context agent per iteration; structured item_done/all_done/blocked; all_done checked by check-done.sh; 2 iterations without progress = stalled' },
@@ -8,14 +8,12 @@ export const meta = {
 }
 
 // ---------- input ----------
-// Workflow-native replacement for ralph.sh's bash loop (motivated by the
-// 0002-e2e-portal-pages post-mortem, 2026-08-03): structured output kills the
-// marker-grep spoof class by construction, agent() prompts never touch argv/ps,
-// iteration history is journaled harness-side (no hand-written timestamps, no
-// overwritten iter logs), and a dead agent gets one retry.
-// AGENT_PROMPT.md remains the single source of the work contract; this script
-// only overrides its transport-specific sections (markers, progress log) and
-// adds the headless-execution rules the 0002 run showed agents need.
+// Replaced the ralph.sh bash loop (deleted 2026-12-15; motivated by the
+// 0002-e2e-portal-pages post-mortem, 2026-08-03): structured output instead of
+// grepped markers, iteration history journaled harness-side, one retry for a
+// dead agent.
+// AGENT_PROMPT.md is the single source of the work contract; this script adds
+// the run's paths, the report fields and the headless-execution rules.
 const _args = typeof args === 'string' ? JSON.parse(args) : (args ?? {})
 const projectRoot = _args.projectRoot
 const taskDir = _args.taskDir
@@ -62,14 +60,14 @@ const ITER_REPORT = {
 // ---------- prompt ----------
 function iterPrompt(i, history) {
   const historyBlock = history.length
-    ? `## Prior iterations (orchestrator-recorded — this replaces reviewing ralph_progress.txt)
+    ? `## Prior iterations (orchestrator-recorded)
 ${history.map(h => `- iter ${h.iteration}: ${h.status}${h.commit_sha ? ` (commit ${h.commit_sha})` : ''} — ${h.summary}`).join('\n')}`
     : `## Prior iterations
 None — this is iteration 1. Do NOT run the full suite at startup — it runs exactly once, right before all_done (per AGENT_PROMPT).`
 
-  return `You are iteration ${i} of the Ralph loop (workflow-native transport) for task ${taskDir}. You have a fresh context: everything you need is in the task docs, git history, and the prior-iteration list below.
+  return `You are iteration ${i} of the Ralph loop for task ${taskDir}. You have a fresh context: everything you need is in the task docs, git history, and the prior-iteration list below.
 
-Read ~/.claude/scripts/ralph/prompts/AGENT_PROMPT.md IN FULL and follow it, with these BINDING overrides:
+Read ~/.claude/scripts/ralph/prompts/AGENT_PROMPT.md IN FULL and follow it. This run's details:
 
 ## Paths
 - Working tree (the ONLY place you modify code): ${worktreePath} — branch ralph/${taskDir}. Your default cwd is NOT the worktree: cd there explicitly in every Bash call.
@@ -78,15 +76,11 @@ Read ~/.claude/scripts/ralph/prompts/AGENT_PROMPT.md IN FULL and follow it, with
     : ' SPEC/ is gitignored and exists only in the main checkout.'}
 - Modify nothing else under ${projectRoot}. Starting/restarting shared dev services (backend, ng serve, project skills like restart-backend) is allowed and encouraged when the environment is down.
 
-## Output contract — replaces AGENT_PROMPT's OUTPUT MARKERS section
-Do NOT print <ralph>...</ralph> markers; they are inert here. Return structured output instead:
-- status: "item_done" (this iteration's selected items complete and committed; more tasks.md items remain) | "all_done" (every tasks.md item checked, SUMMARY.md written, all work committed) | "blocked" (AGENT_PROMPT's ERROR_STOP cases)
+## Report fields
+- status: item_done | all_done | blocked, as AGENT_PROMPT's Report section defines them
 - summary: what you completed and HOW you verified it 
 - items_completed (task ids, e.g. ["P1-2","P1-3"]), commit_sha, tests_written, tests_passed, regression_passed (null if not run), blocked_reason (blocked only)
 - friction (omit when none): anything that cost you real time and would cost the next agent the same — an instruction that was unclear or wrong, a missing script or doc, an environment step you had to work out. One entry each: scope "harness" (the cause is under ~/.claude: prompts, commands, scripts, skills) or "project" (the cause is in this repo or its environment), what happened, what you wanted instead, cost (rough minutes or retries), files. The task simply being hard is not friction.
-
-## Progress log — replaces AGENT_PROMPT's PROGRESS LOG section
-Do NOT write .runs/*/ralph_progress.txt and do NOT invent timestamps — the orchestrator records iteration history with real clocks (you are reading that record above).
 
 ## Headless-execution rules (BINDING — a prior run died to each of these)
 - Your session dies the moment your final turn ends: background Bash tasks are killed mid-run, and ScheduleWakeup / task notifications will NEVER re-invoke you. Never end your turn while anything you started is still running.
@@ -128,8 +122,7 @@ let noProgress = 0
 for (let i = 1; i <= maxIterations; i++) {
   let r = await agent(iterPrompt(i, history), { label: `iter ${i}`, phase: 'Implement', model, schema: ITER_REPORT })
   if (!r) {
-    // One retry on transient agent death (open item from the tuning log —
-    // ralph.sh never had this). The retry prompt warns about partial work.
+    // One retry on transient agent death. The retry prompt warns about partial work.
     log(`iter ${i}: agent died before reporting — one retry`)
     r = await agent(
       iterPrompt(i, history) + `\n\n## Retry notice\nA previous attempt at THIS iteration died before reporting. Check git log and tasks.md for partial work it may have left (committed or uncommitted) before redoing anything.`,

@@ -100,7 +100,6 @@ done
 ok "skill directories checked"
 
 # --- 5. ralph scripts executable ---------------------------------------------
-# project-config/*.sh are excluded: ralph-pipeline.sh sources them, no +x needed.
 # worktree-hooks/*.sh DO need +x — worktree-setup.sh silently skips a
 # non-executable hook ([ -x ] guard), which is a silent provisioning failure.
 for s in "$CLAUDE_DIR"/scripts/ralph/*.sh "$CLAUDE_DIR"/scripts/next-task-number.sh \
