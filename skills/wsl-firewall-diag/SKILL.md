@@ -1,205 +1,92 @@
 ---
 name: wsl-firewall-diag
-description: Diagnoses hung or failing network commands (installs, pulls, curl) on this WSL-2 distro's default-DROP iptables firewall. Use when a network command stalls, times out at 5/8/10s, or can't connect — before retrying. Not for HTTP 4xx/5xx, auth or code errors.
+description: Diagnoses failing network commands (installs, pulls, curl, git, ssh) on this WSL-2 distro's default-DROP iptables firewall. Use when a network command gets "connection refused" instantly, stalls, times out, or can't connect — before retrying. Not for HTTP 4xx/5xx, auth or code errors.
 ---
 
 # WSL-2 Firewall Diagnostic
 
-You may be running on a **hardened WSL-2 distro with a default-DROP outbound iptables firewall** fed by an allow-list (Anthropic's `init-firewall.sh` pattern). When a network-bound command stalls, the most likely cause is that the target hostname is **not on the allow-list** — SYN packets get blackholed and the caller waits its full timeout returning nothing useful.
+This distro runs a default-DROP outbound firewall (iptables + ipset) fed by an allow-list. A network failure is most often a host that isn't on the list. Diagnose before retrying: a retry never changes the allow-list.
 
-The single most important rule:
+Claude has no sudo here. Every root step is a command for the user to run.
 
-> **Do not wait passively on a stuck network command. Do not "retry and see if it works." Run the diagnostic flow below first.**
+## Where it lives
 
-A silent timeout on this distro is almost always a configuration fact (the host isn't allow-listed), not bad luck.
+- Live files (root-owned, world-readable): `/usr/local/sbin/init-firewall.sh`, `allowed-domains.list`, `allowed-ips.list`. Run by the oneshot `init-firewall.service` ("inactive (dead)" is normal).
+- Source of truth: repo `~/PROJECTS/DISTRO_SETUP` (`techybolek/hardened-wsl-distro`, branch `master`); its `MANUAL.md` documents every rule. Edit the repo, never the live files; the user applies with `sudo ~/PROJECTS/DISTRO_SETUP/apply-firewall.sh` (copies changed files, reloads, prints the summary).
+- Production hosts on the list are intentional. Don't flag them.
 
----
+## How it behaves
 
-## Step 0 — Are you even on this kind of distro?
+- **Blocked traffic is REJECTed, not dropped**: TCP gets a reset, so the symptom is an instant `Connection refused` (curl exit 7, `ECONNREFUSED`), not a timeout. A slow timeout points elsewhere first: DNS, or a long-lived connection.
+- **Two allow-lists (ipsets)**:
+  - `allowed-domains`: any port. Untagged list entries.
+  - `allowed-web`: tcp 22/80/443 only. Entries tagged `web` (shared CDNs, Azure, Akamai, Cloudflare, Vercel…), plus GitHub's meta ranges (web/api/git/packages; **not** `actions`) and Google-owned ranges (goog.json minus Google Cloud).
+  - So a host can work on 443 and be refused on any other port.
+- **Domains are resolved once per reload.** Hosts whose addresses rotate (CDNs, AWS pools) go stale between reloads. The fix is to pin the addresses or ranges in `allowed-ips.list`, not to retry.
+- **Not allowed** (by design): AWS CloudFront and Global Accelerator, Google Cloud. Workarounds already in place:
+  - Docker Hub pulls go through `mirror.gcr.io` (`~/.config/docker/daemon.json`).
+  - Supabase images come from ghcr.io (`SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io` in `~/.bashrc`). Unset, the CLI tries public.ecr.aws and fails.
+- **DNS** only to `100.100.100.100` (Tailscale), `10.255.255.254` (WSL), `199.247.155.53` (Tailscale split DNS) and `/etc/resolv.conf` servers. `dig @1.1.1.1` is refused on purpose.
+- **Tailscale**: tailscaled's own packets (mark `0x80000`) and all inbound on `tailscale0` are allowed. Local programs reaching tailnet peers still go through the allow-list.
+- **IPv6**: default deny, except link-local, Tailscale and DNS to the resolv.conf IPv6 servers. Logged as `fw-blocked6`.
+- **Fails closed**: if the script errors mid-reload, every policy goes to DROP and only loopback works. The unit then shows `failed` (`journalctl -u init-firewall.service`).
+- **The rules cover the whole WSL VM**: every distro and WSL's hidden system distro share one network stack, so blocks can come from processes not visible in this distro.
 
-Run once at the start of any task that may need external network:
+## Step 1 — Read the block log (fastest answer)
 
-```bash
-systemctl is-active init-firewall.service 2>/dev/null && echo "FIREWALL_ACTIVE" || echo "no firewall"
-test -r /usr/local/sbin/init-firewall.sh && echo "SCRIPT_READABLE" || echo "no script"
-```
-
-If both lines confirm the firewall, treat any subsequent timeouts to remote hosts as **suspected firewall blocks until proven otherwise**.
-
----
-
-## Step 1 — Recognize the symptoms
-
-Treat **any** of the following as a firewall-block signal, not as "slow network":
-
-| Symptom | Reading |
-|---|---|
-| `curl` returns `(28) Connection timeout after Nms` where N matches your `--connect-timeout` exactly | SYN was sent, no SYN-ACK ever came — packets are being silently dropped at the firewall |
-| `ss -tnp` shows `SYN-SENT` for sockets owned by your stuck process | Same — TCP handshake never completes |
-| A command runs >30s producing zero output (no progress bar, no log lines, no bytes downloaded) | Very likely blocked. Investigate, don't wait. |
-| Same command failing in the same way after multiple retries | Allow-list state hasn't changed between retries; retries are wasted |
-| `dig` resolves the host fine but `curl` to it times out | DNS is allowlisted; the destination host is not |
-
-The firewall **drops silently** (no RST, no ICMP unreachable). That means: every blocked call burns its full timeout. Long blind waits are the worst possible response.
-
----
-
-## Step 2 — Identify the blocked host
+The user is in group `adm`, so no sudo is needed:
 
 ```bash
-# Which sockets are stuck?
-ss -tnp | grep SYN-SENT
-# What hostnames is the process trying to reach? (look at its open FDs / strace if available)
-ls -la /proc/<PID>/fd/ 2>&1 | head
-# Probe the suspected host with a small fixed budget (NEVER use long curl timeouts here):
-curl -sS --connect-timeout 5 -o /dev/null -w "%{http_code} ip=%{remote_ip} t=%{time_total}s\n" -I https://<host>/
-# Resolve aliases — a single hostname can hop through several CDNs:
-dig +short <host>
+dmesg | grep fw-blocked | tail -20
 ```
 
-If `time_total` ≈ your `--connect-timeout` and `http_code` = `000`, that host is **firewalled**.
-
-For tools that follow redirects (Playwright, Docker, gcloud), the **second or third hop** is usually the culprit. The first hop often goes through Azure FrontDoor (allowlisted), the binary distribution sits on a different CDN (Akamai, Google CS) that isn't. Always follow the full chain:
+Each line gives `DST=` (address), `DPT=` (port), `PROTO=` and `UID=`. A matching line for your command is proof of a block. No line means the cause is not this firewall (or the rate-limited log, 30/min, dropped it).
 
 ```bash
-curl -sSLI --connect-timeout 5 --max-time 12 \
-  -o /dev/null \
-  -w "final_url=%{url_effective}\nfinal_ip=%{remote_ip}\nfinal_http=%{http_code}\n" \
-  https://<entry-host>/
+curl -sS --connect-timeout 5 -o /dev/null -w "%{http_code} ip=%{remote_ip}\n" https://<host>/   # 000 = blocked/unreachable
+dig +short <host>                                                                                 # follow CNAMEs and redirects: the 2nd/3rd hop is often the blocked one
+curl -sSLI --connect-timeout 5 --max-time 12 -o /dev/null -w "final=%{url_effective} ip=%{remote_ip}\n" https://<host>/
 ```
 
----
+## Step 2 — Which program made the blocked connection?
 
-## Step 3 — Compare against the allow-list
+- **UID=1000** (your user): match the block's time to a process start: `ps -u $USER -o pid,lstart,args --sort=start_time | tail`. Rejected sockets live for microseconds, so `ss` rarely catches them.
+- **UID=0, or a process you can't see**: the kernel trace names any program in the VM. Needs sudo, so the user runs it (5 min, prints as it happens):
 
-The script is **world-readable** — no sudo needed:
+  ```bash
+  sudo bash -c 'T=/sys/kernel/tracing; E=$T/events/sock/inet_sock_set_state
+  echo "dport == 443 && newstate == 2" > $E/filter; echo 1 > $E/enable
+  trap "echo 0 > $E/enable; echo 0 > $E/filter" EXIT
+  timeout 300 cat $T/trace_pipe | grep --line-buffered "daddr=<prefix>"'
+  ```
 
-```bash
-grep -E "ALLOWED_DOMAINS|ALLOWED_IPS|ipset add|\".*\\.[a-z]+\"" /usr/local/sbin/init-firewall.sh
-```
+  Long commands wrap in the user's terminal and break; give them as a script file. The program name is the first field (`<...>` means it was not yet recorded; later lines show it). The PIDs are VM-wide, so `ps` here won't find them.
 
-Beware: CIDR ranges fetched at boot (AWS CloudFront, AWS Global Accelerator, GitHub `/meta`) are NOT in the static script — they're materialized into the `allowed-domains` ipset at startup. The static lists are hostnames + a handful of IP CIDRs.
+## Step 3 — Fix
 
-### Typical allow-list (Anthropic devcontainer template)
+1. Edit `~/PROJECTS/DISTRO_SETUP/allowed-domains.list` or `allowed-ips.list`. Tag with `web` unless the host needs other ports; prefer a hostname, and pin `/24`s or addresses when it rotates. Commit in that repo.
+2. The user runs `sudo ~/PROJECTS/DISTRO_SETUP/apply-firewall.sh`.
+3. Verify on the real target: the live file matches the repo (`cmp`), the reload summary in `journalctl -u init-firewall.service`, the original command works, and no new `fw-blocked` lines.
+4. Hit counts per entry: `sudo ipset list allowed-web | grep -E "packets [1-9]"` (they reset on every reload).
 
-| Category | Coverage |
-|---|---|
-| Anthropic, Claude Code | `api.anthropic.com`, `claude.ai`, `statsig.anthropic.com`, `sentry.io` |
-| Code hosts | `cli.github.com`, `ghcr.io`, GitHub IP CIDRs (api/web/git/packages/actions) |
-| Package managers | `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`, `bun.sh` |
-| Linux package mirrors | `archive.ubuntu.com`, `security.ubuntu.com`, `ppa.launchpad.net`, `esm.ubuntu.com` |
-| Container registries | Docker Hub (`registry-1.docker.io`, `auth.docker.io`, `index.docker.io`, `hub.docker.com`), `download.docker.com`, AWS CloudFront CIDRs (Docker Hub blobs), AWS Global Accelerator CIDRs (public ECR) |
-| Microsoft (selected) | Azure FrontDoor edge `150.171.110.0/24` (`microsoft.com`, `code.visualstudio.com`), Fastly `146.75.106.0/24` (`vscode.download.prss.microsoft.com`), `marketplace.visualstudio.com`, `aka.ms` |
-| Google (selected) | Google global LB `35.190.0.0/16` for `downloads.claude.ai` only |
-| Stripe | `api.stripe.com` |
-| LLM APIs | `api.groq.com`, `openrouter.ai`, `api.jina.ai` |
+Or avoid the network step: an allow-listed equivalent (API instead of a blob download, ghcr.io instead of ECR), or carry on and say what is unverified.
 
-### Commonly NOT allowlisted — frequent culprits
+## Known cases (verified 2026-12-17)
 
-| Host / range | Used by |
-|---|---|
-| `storage.googleapis.com` (`142.250.x.x`, `173.194.x.x`, `192.178.x.x`) | Playwright chromium binaries, gcloud SDK downloads, Chrome for Testing, many open-source release tarballs |
-| `playwright.download.prss.microsoft.com` (Akamai `23.219.x.x`) | Playwright install (note: sibling `vscode.download.prss.microsoft.com` is allowlisted but lives on a different CDN — Fastly) |
-| `googleapis.com`, `fonts.googleapis.com`, `www.google.com`, `google.com` | Anything Google-hosted |
-| Akamai ranges (`23.192.0.0/11`) generally | Many enterprise download CDNs |
-| `nodejs.org` mirror's actual binary CDN | Sometimes redirects to non-allowlisted edges |
-| `huggingface.co` model blob CDN (`cdn-lfs.huggingface.co` → Cloudflare-fronted but specific edges may miss) | Model downloads |
-
-If you confirm the blocked host is in this column, that's your answer — no retry will fix it.
-
----
-
-## Step 4 — Take action; don't just keep waiting
-
-Once a block is confirmed:
-
-1. **Kill the stuck process** — let the user know what was stuck and where it was going.
-   ```bash
-   kill <pid>     # NOT kill -9 first — let the process clean up
-   ```
-2. **Decide between three remediation paths**, ordered by what the user can usually do fastest:
-   - **A. Allow-list edit** (requires sudo from the user):
-     ```bash
-     # Edit /usr/local/sbin/init-firewall.sh — append the failing host(s) to ALLOWED_DOMAINS,
-     # or a CIDR to ALLOWED_IPS. Then restart:
-     sudo systemctl restart init-firewall.service
-     # Verify (allow-list will resolve and ipset will repopulate):
-     curl -sS --connect-timeout 5 -I https://<host>/
-     ```
-   - **B. Use an already-allowlisted equivalent** — e.g. use the system `chromium` from apt instead of Playwright's chromium download; use `pip` over `pypi.org` (allowlisted) instead of downloading wheels from random release URLs; use Docker Hub instead of public ECR if either has the image you need.
-   - **C. Skip the network step and proceed** — write the code, run unit / non-network tests, document what's not yet verified end-to-end.
-
-3. **Tell the user** which path you picked and why. Never silently retry the same blocked operation.
-
----
-
-## Time budget
-
-For any single host probe in this diagnostic, **5 seconds is the maximum `--connect-timeout`**. Do not use 30s/60s — the firewall drops fast, the timeout adds nothing. A 5-second result IS the answer.
-
-For "is the install making progress" checks: **30 seconds with zero stdout/bytes-on-disk = stop and diagnose**. Don't grant another 5 minutes "to be sure".
-
----
-
-## Patterns that LOOK like firewall but aren't
-
-Don't misattribute. Use the right fix.
-
-| Observation | Likely cause | Wrong move |
+| Symptom | Cause | Resolution |
 |---|---|---|
-| Connection RST received | Upstream service blocked you, not the local firewall (this firewall drops silently → timeout, never RST) | Editing the local allow-list |
-| HTTP 401 / 403 / 429 | Auth or rate-limit | Network diagnosis |
-| DNS NXDOMAIN | Wrong hostname | Allow-list edit |
-| `curl` succeeds in 0.3s but the application hangs after that | App-level issue (TLS handshake hung, app logic) | Network diagnosis |
-| TCP RST after a successful handshake | Application-level disconnect / WAF | Network diagnosis |
+| `git` over SSH to Azure DevOps refused | `ssh.dev.azure.com` rotates within `20.37.158.0/24` | Pinned the /24 (any port) |
+| Docker Hub pull fails | Blobs live on CloudFront (blocked) | `mirror.gcr.io` registry mirror |
+| `supabase start` image pull fails | public.ecr.aws → Global Accelerator + CloudFront | `SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io` |
+| `az ... artifact download` (artifacttool) refused to `135.130.x` / `57.150.x` | Pipeline files sit on shared Azure Storage | Not allowed (any tenant's storage); use the Azure DevOps REST API |
+| UID=0 bursts to AWS (52.61.x, 96.127.x, 54.67.x, 139.40.151.x) every few minutes | CrowdStrike `falcon-sensor` in WSL's hidden system distro probing every cloud | US-2 and EU-1 (`*.cloudsink.net`) allowed and pinned; bursts to the other clouds are expected. Bursts to US-2/EU-1 addresses mean the pinned ones went stale |
+| Root port-80 blocks to Tailscale relay addresses around a reload | tailscaled probing during the reload window | Harmless |
 
----
+## Not this firewall
 
-## Worked examples (real findings on this distro)
-
-### Playwright `npx playwright install chromium` hangs forever
-
-- Hop 1: `cdn.playwright.dev` → Azure FD `150.171.110.x` ✅ (allowlisted) — 307 redirect comes back in 0.5s.
-- Hop 2: `playwright.download.prss.microsoft.com` → Akamai `23.219.160.x` ❌ (Akamai NOT allowlisted; sibling `vscode.download.prss.microsoft.com` lives on Fastly which IS).
-- Hop 3: `storage.googleapis.com` ❌ (Google CS NOT allowlisted) — the actual Chrome for Testing binary.
-- **Fix:** add both hop-2 and hop-3 hosts to `ALLOWED_DOMAINS`, or install `chromium` via apt and point Playwright at the system binary via `launchOptions.executablePath`.
-
-### Supabase `npx supabase start` initially times out pulling images
-
-- Target: `public.ecr.aws/supabase/postgres:...` → AWS Global Accelerator anycast `99.83.x.x` / `75.2.x.x`.
-- Initially fails with `dial tcp ... i/o timeout`; **eventually succeeds after retry**.
-- Reason: AWS Global Accelerator CIDRs ARE in the allow-list (resolved at boot), but the anycast pool rotates, and the specific edge can take a moment to be reachable. ECR is a "patient retry" case — not the same class of failure as Google CS, which never works.
-
-### `gcloud auth login` or `gcloud components install`
-
-- Hits `*.googleapis.com` and `*.google.com` → blocked.
-- No retry will fix this. Either allow-list `oauth2.googleapis.com` + `*.googleapis.com` + `dl.google.com`, or use a service-account JSON key offline.
-
----
-
-## When sudo isn't available
-
-The user must run any `sudo` step. Compose a one-shot patch they can run:
-
-```bash
-sudo tee -a /usr/local/sbin/init-firewall.sh >/dev/null <<'EOF'
-
-# --- additional allow-list entries appended on YYYY-MM-DD ---
-EOF
-# (Better: open the file in $EDITOR and add to ALLOWED_DOMAINS array directly.)
-sudo systemctl restart init-firewall.service
-```
-
-After the restart, `curl --connect-timeout 5` to the previously-blocked host should return a real status code.
-
----
-
-## Pre-flight before any "long" network operation
-
-Before you start something like `pnpm install`, `npx playwright install`, `docker pull`, `terraform init`, `helm pull`, ask yourself:
-
-1. Are you on this distro? (Step 0)
-2. Do you know what hosts this command will hit?
-3. Are they on the allow-list (Step 3 grep)?
-
-If 1 = yes and 3 = no/unknown, run a 5-second curl probe to the primary host first. A 5-second probe up-front is cheap; a 7-minute blind hang is not.
+| Observation | Likely cause |
+|---|---|
+| HTTP 401/403/429 or any real status code | Auth or rate limit: the connection worked |
+| NXDOMAIN | Wrong hostname |
+| Connects fast, then the app hangs | App-level issue |
+| Refused, but no `fw-blocked` line for that address | Remote service refused, or nothing listening |
