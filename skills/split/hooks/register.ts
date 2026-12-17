@@ -8,7 +8,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'split',
-      description: 'Fork this conversation into a new herdr pane beside this one (no model turn)',
+      description: 'Fork this conversation into a new pane beside this one, in herdr or Agent Manager (no model turn)',
       argumentHint: '[--help]',
     })
     return next(e)
