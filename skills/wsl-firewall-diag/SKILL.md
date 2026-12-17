@@ -18,9 +18,10 @@ Claude has no sudo here. Every root step is a command for the user to run.
 ## How it behaves
 
 - **Blocked traffic is REJECTed, not dropped**: TCP gets a reset, so the symptom is an instant `Connection refused` (curl exit 7, `ECONNREFUSED`), not a timeout. A slow timeout points elsewhere first: DNS, or a long-lived connection.
-- **Two allow-lists (ipsets)**:
+- **Three allow-lists (ipsets)**:
   - `allowed-domains`: any port. Untagged list entries.
   - `allowed-web`: tcp 22/80/443 only. Entries tagged `web` (shared CDNs, Azure, Akamai, Cloudflare, Vercel…), plus GitHub's meta ranges (web/api/git/packages; **not** `actions`) and Google-owned ranges (goog.json minus Google Cloud).
+  - `allowed-mail`: tcp 465/587/993 only. Entries tagged `mail` (Yahoo IMAP/SMTP).
   - So a host can work on 443 and be refused on any other port.
 - **Domains are resolved once per reload.** Hosts whose addresses rotate (CDNs, AWS pools) go stale between reloads. The fix is to pin the addresses or ranges in `allowed-ips.list`, not to retry.
 - **Not allowed** (by design): AWS CloudFront and Global Accelerator, Google Cloud. Workarounds already in place:
