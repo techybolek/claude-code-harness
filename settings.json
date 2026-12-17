@@ -40,6 +40,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/fw_blocked.py pre",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -144,6 +154,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/fw_blocked.py post",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
@@ -152,6 +172,16 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/shadow.mjs hook",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/fw_blocked.py post",
             "timeout": 5
           }
         ]
