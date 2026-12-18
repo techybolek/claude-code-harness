@@ -6,8 +6,7 @@
   "includeCoAuthoredBy": false,
   "permissions": {
     "deny": [
-      "Bash(ssh *root@*)",
-      "mcp__claude-in-chrome"
+      "Bash(ssh *root@*)"
     ],
     "ask": [
       "Edit(**/tp-deploy-boxes/scripts/**)",
