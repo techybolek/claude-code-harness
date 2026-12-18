@@ -32,7 +32,7 @@ Rolling log of reviewer/panel evaluations and the harness changes they produced.
 **What the first run showed:**
 - The flow worked end to end, and the backgrounded session crossed the overnight PR wait on its own: the wait died with the laptop shutdown (exit -1), the session woke at 14:22Z, found both PRs merged and ran Phases 4–6. No manual re-run.
 - The in-session retro logged 4 misses and made 3 proposals; 2 were applied. Visible in the transcript but never logged by the session: the merge wait started, killed and restarted; `state.md` corrupted and repaired; a user correction that arrived after the retro closed (it became a memory, not a fix). Self-evaluation caught outcome misses and missed its own process misses.
-- The existing mechanisms collect but don't close the loop: `/harness:steward` appears never to have completed a run (no `state/steward.json`, empty ledger); `state/friction.jsonl` has 19 entries, most targeting `claude-harness`, which the steward may not edit; the open items below go back to 07-28.
+- The existing mechanisms collect but don't close the loop: `/harness:steward` appears never to have completed a run (no `state/steward.json`, empty ledger) [no longer true as of 2026-12-18: it ran 2026-12-12 and 2026-12-14, see `steward-ledger.md`]; `state/friction.jsonl` has 19 entries, most targeting `claude-harness`, which the steward may not edit; the open items below go back to 07-28.
 
 **Changes** (`claude-harness` `8bd6bbe`; ADR-0008):
 - Phase 6: the working session only captures (`## Misses`); a fresh agent, not a fork, reads the run's transcripts, builds its own miss list and proposes fixes. Fixes are `auto` (script check or evidence-backed skill line: committed, one per commit, `fix(retro): …`, never pushed) or `ask` (gates, permissions, phase order). A miss that recurs after its fix must get a script check.
@@ -49,6 +49,7 @@ Rolling log of reviewer/panel evaluations and the harness changes they produced.
 **Status:** hypothesis, untested. The rewritten Phase 6 has not run.
 
 ### Open items
+- Note 2026-12-18: the "2–3 stories" condition is met (22 `fix(retro)` commits in `claude-harness` over stories 316214, 317221, 317247); the four checks below are ready to be made.
 - [ ] After 2–3 stories: does the judge find misses that are absent from `## Misses`? If it finds everything unaided, drop the in-run miss logging.
 - [ ] After 2–3 stories: would the user have approved each `fix(retro)` commit? If not, narrow the `auto` class.
 - [ ] Has any miss recurred after its fix?
@@ -74,8 +75,8 @@ Rolling log of reviewer/panel evaluations and the harness changes they produced.
 Steps 1–2 = output trustworthy without the user; 3–4 = runs without the user.
 
 ### Open items
-- [ ] Steps 1–7 above.
-- [ ] Separate chore: re-review 0005/0006/0007 branches.
+- [ ] Steps 1–3 and 5–7 above. (2026-12-18: step 4 is done, ship ends in a PR through `scripts/ralph/pr-hooks/`; step 2 is not, `ship.py` still passes `validate: "off"`; the others were not re-checked)
+- [x] Separate chore: re-review 0005/0006/0007 branches. (closed 2026-12-18: never done; the czub-subscription branches are merged, and czubsub-0005/0007 are now cases in `evals/review-panel/cases.json`, which tests what the panel would have found)
 
 ---
 
@@ -88,9 +89,9 @@ Steps 1–2 = output trustworthy without the user; 3–4 = runs without the user
 **Changes:** `review-flow-only.js` gained `repoRoot` (pins cwd in every agent prompt; enables reviewing a worktree from the main-checkout session). New `/ralph:ship [spec]`: newest-spec default with re-ship guard → strategic-plan in a fresh Agent → `worktree-setup.sh` → `ralph-flow.js` → `review-flow-only` (`repoRoot`, `baseRef`=merge-base, `specPath`) → `fix(review)` commit → findings report. run-flow command + workflow + parser moved to `commands-archive/`. strategic-plan now mandates a `**Source spec:**` line.
 
 ### Open items
-- [ ] First real `/ralph:ship` run: score against the 0004 manual chain (cost, wall clock, review verdict). This is the "hybrid experiment" leg from 07-28, now with the seams closed.
-- [ ] Parallel ships need per-worktree dev-server port + DB isolation in czub-subscription's CLAUDE.md (E2E lanes already exist: `127.0.0.1:54331+lane`); until then, one ship at a time.
-- [ ] Plan review is absent from the ship chain (run-flow had a codex plan-review loop). Decide after the first scored run whether a single codex plan pass before implement earns its cost.
+- [x] First real `/ralph:ship` run: score against the 0004 manual chain (cost, wall clock, review verdict). This is the "hybrid experiment" leg from 07-28, now with the seams closed. (closed 2026-12-18: never scored; ship has since run routinely (TPV2 0009, 0011; czub2 0006, 0007) and ADR-0002 made it the standing pipeline; the offline eval of 12-12 replaces one-off scoring)
+- [x] Parallel ships need per-worktree dev-server port + DB isolation in czub-subscription's CLAUDE.md (E2E lanes already exist: `127.0.0.1:54331+lane`); until then, one ship at a time. (closed 2026-12-18: duplicate of step 6 in the 10-24 roadmap, which stays open; `scripts/ralph/worktree-hooks/*czub*` still set no lane or port)
+- [x] Plan review is absent from the ship chain (run-flow had a codex plan-review loop). Decide after the first scored run whether a single codex plan pass before implement earns its cost. (closed 2026-12-18: moot: ship no longer has a plan stage, the implementer writes its own tasks.md; `/exec:review-plan` exists for on-demand plan review)
 
 ## 2026-08-02 — Retro-scoring the 07-29 `review-flow-only` run over the continue-dev leg: all-codex panel, 4/7 unique findings confirmed, fixer crashed on SSL — codex findings judged genuine; "continue-dev best" verdict stands but narrows
 
@@ -114,8 +115,8 @@ All 4 survived continue-dev's extensive self-verification (18 real-DB tests, liv
 
 ### Open items
 - [ ] Flow has no automatic resume for a crashed fix round (SSL death → retry also died → manual dead end). Consider one bounded auto-retry with backoff in the fixer stage.
-- [ ] Codex realism-floor prompt clause ineffective (3/7 unique findings were exactly the disclaimed-rigor pattern) — rely on verify; optionally feed spec disclaimers (KISS/testing-strategy lines) into the codex prompt verbatim.
-- [ ] This half-closes the "scored hybrid experiment" item from 07-28 (evening): calibration + this retro both support the hybrid; still missing a *fresh-feature* leg where fixes actually land and get re-scored.
+- [x] Codex realism-floor prompt clause ineffective (3/7 unique findings were exactly the disclaimed-rigor pattern) — rely on verify; optionally feed spec disclaimers (KISS/testing-strategy lines) into the codex prompt verbatim. (closed 2026-12-18: settled by ADR-0003: one Opus adjudicator judges every finding before fixing; the clause stays in `run-panelist.py` as a cheap first filter)
+- [x] This half-closes the "scored hybrid experiment" item from 07-28 (evening): calibration + this retro both support the hybrid; still missing a *fresh-feature* leg where fixes actually land and get re-scored. (closed 2026-12-18: decided by ADR-0002, same as the 07-28 item the steward closed)
 
 ---
 
@@ -132,8 +133,8 @@ Step-0 calibration for the hybrid experiment (session `50f727bb`, workflow `wf_5
 **Verdict:** hybrid thesis strongly supported at calibration. Remaining question for the scored experiment on a fresh feature: does post-hoc review match run-flow's hardening-by-construction when there's no known-bug safety net?
 
 ### Open items
-- [ ] Commit ralph/0002 fixer changes; apply `[disabled]="saving"` close-control fix; hasOwnProperty guard.
-- [ ] Scored hybrid experiment on next comparable feature (ralph → review-flow-only → same 2-reviewer rubric, per-stage cost/time).
+- [x] Commit ralph/0002 fixer changes; apply `[disabled]="saving"` close-control fix; hasOwnProperty guard. (closed 2026-12-18: moot: the worktree is gone, `ralph/0002-admin-financial-override` is local-only with its last commit on 2026-07-27, and the feature shipped from the run-flow branch)
+- [x] Scored hybrid experiment on next comparable feature (ralph → review-flow-only → same 2-reviewer rubric, per-stage cost/time). (closed 2026-12-18: decided by ADR-0002)
 
 ---
 
@@ -188,7 +189,7 @@ For features with a hard cross-app constraint (portal isolation here), run-flow'
 
 ### Open items
 
-- [ ] Visually confirm the empty ACTION column on the public portal build of ralph/0002 (2-min check).
+- [x] Visually confirm the empty ACTION column on the public portal build of ralph/0002 (2-min check). (closed 2026-12-18: moot: ralph/0002 never shipped)
 - [x] Decide the hybrid experiment: ralph implement → `review-flow-only` verify, scored against run-flow end-to-end. (closed by steward 2026-12-12: decided by ADR-0002 — /ralph:ship is the hybrid, run-flow archived)
 - [x] Both harnesses: require a committed real-DB write-transaction test (or persisted RV artifact) for audit-critical features. (closed by steward 2026-12-14: AGENT_PROMPT.md line 20 requires a committed, repeatable real-DB test for DB-write paths; the second harness, run-flow, was archived 2026-09-18)
 - [x] `ralph.sh`: pin model explicitly (DONE 2026-07-28: `RALPH_MODEL`, default `claude-sonnet-5`, passed via `--model`); timestamp iter logs; one retry on transient API death (defects 4, 5 still open). Also added 2026-07-28: Hard Invariants section in `strategic-plan.md` + binding rule in `AGENT_PROMPT.md` (re-verify invariants after self-initiated fixes). (closed by steward 2026-12-14: ralph.sh is no longer called; /ralph:ship runs workflows/ralph-flow.js, which records iteration history and retries a dead iteration once)
