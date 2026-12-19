@@ -1,7 +1,7 @@
 ---
 harness: claude
 name: ship
-description: One kickoff from spec to reviewed PR, and the resume path for a stopped run — implement (ralph-flow, isolated worktree; the implementer writes its own tasks.md) → codex review & fix (review-flow-only). No argument = the newest spec under SPEC/.
+description: One kickoff from spec to reviewed PR, and the resume path for a stopped run — implement (ralph-flow, isolated worktree; the implementer writes its own tasks.md) → codex review & fix (review-flow-only). No argument = the newest spec under SPEC/. Invoke it yourself when the user asks to build, implement or ship a spec with Ralph: that request is their go-ahead to launch its workflows, so do not tell them to type the command.
 argument-hint: [spec-path]
 ---
 

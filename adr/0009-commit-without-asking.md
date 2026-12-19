@@ -1,6 +1,6 @@
 # ADR-0009: Commit finished work without asking; harness edits stay confirm-first
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0010
 - **Date:** 2026-12-14
 - **Supersedes:** ADR-0008
 

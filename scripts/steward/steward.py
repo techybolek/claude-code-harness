@@ -2,7 +2,8 @@
 """Harness steward helpers (deterministic, no LLM).
 
 extract <since-iso> <out-dir>
-    Digest every main-session transcript under ~/.claude/projects modified since
+    Digest every main-session transcript under ~/.claude/projects (except sessions
+    run from /tmp: test fixtures and scripted model calls) modified since
     <since-iso> into a compact markdown file, group digests into batches for the
     reader agents, and print a JSON manifest on stdout.
 cost <workflow-dir>
@@ -151,9 +152,12 @@ def extract(since_iso, out_dir):
     since = parse_ts(since_iso)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    sessions, skipped = [], 0
+    sessions, skipped, tmp = [], 0, 0
     for p in sorted(PROJECTS.glob("*/*.jsonl")):
         if datetime.fromtimestamp(p.stat().st_mtime, timezone.utc) < since:
+            continue
+        if p.parent.name.startswith("-tmp-"):  # run from /tmp: test fixtures and scripted model calls, not the user's sessions
+            tmp += 1
             continue
         d = digest_session(p)
         if not d:
@@ -171,7 +175,7 @@ def extract(since_iso, out_dir):
         size += s["chars"]
     if cur:
         batches.append(cur)
-    print(json.dumps({"since": since_iso, "sessions": len(sessions), "skippedEmpty": skipped,
+    print(json.dumps({"since": since_iso, "sessions": len(sessions), "skippedEmpty": skipped, "skippedTmp": tmp,
                       "digestChars": sum(s["chars"] for s in sessions), "batches": batches}))
 
 
