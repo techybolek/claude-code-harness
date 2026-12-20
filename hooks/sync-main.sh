@@ -100,7 +100,12 @@ sync() {
 repos=("$top")
 while read -r g; do repos+=("$(dirname "$g")"); done < <(
   find "$top" -mindepth 2 -maxdepth 3 -name .git -type d -not -path '*/node_modules/*' 2>/dev/null)
-msgs=$( { for r in "${repos[@]}"; do sync "$r" & done; wait; } )
+msgs=$( { for r in "${repos[@]}"; do sync "$r" & done; wait; } | sort )
+# Mid-session, an unchanged warning is noise: repeat it only when it differs from the last one.
+last="${XDG_CACHE_HOME:-$HOME/.cache}/sync-main/$(printf '%s' "$top" | md5sum | cut -c1-16).last"
+mkdir -p "$(dirname "$last")"
+if [ "$event" != SessionStart ] && [ "$msgs" = "$(cat "$last" 2>/dev/null)" ]; then exit 0; fi
+printf '%s' "$msgs" > "$last"
 [ -z "$msgs" ] && exit 0
 jq -n --arg m "$msgs" --arg e "${event:-SessionStart}" \
   '{systemMessage: ("sync-main: " + $m), hookSpecificOutput: {hookEventName: $e, additionalContext: ("sync-main hook: " + $m)}}'
