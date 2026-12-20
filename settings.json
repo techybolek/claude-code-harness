@@ -8,10 +8,6 @@
     "deny": [
       "Bash(ssh *root@*)"
     ],
-    "ask": [
-      "Edit(**/tp-deploy-boxes/scripts/**)",
-      "Edit(**/infra/hosts.json)"
-    ],
     "defaultMode": "auto"
   },
   "model": "opus",
